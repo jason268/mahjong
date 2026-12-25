@@ -1,0 +1,382 @@
+(function () {
+  'use strict';
+  const E = window.Engine;
+  const $ = id => document.getElementById(id);
+  const STORE = 'mahjong-save-v1';
+  const RATIO = 1.32; // tile height compared with width
+
+  // ---------- Saved data (stays on this phone) ----------
+  function fresh() {
+    const bytes = crypto.getRandomValues(new Uint32Array(2));
+    return {
+      salt: bytes[0].toString(36) + bytes[1].toString(36), // makes this phone's levels its own
+      level: 1, seen: [], board: null, history: [], days: [], dim: true,
+      totals: { cleared: 0, time: 0, pairs: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0,
+        perfect: 0, streak: 0, bestStreak: 0, stars: 0, fastest: null }
+    };
+  }
+  let save, saveBroken = false;
+  try {
+    const raw = localStorage.getItem(STORE);
+    save = raw ? Object.assign(fresh(), JSON.parse(raw)) : fresh();
+  } catch (e) {
+    // Keep a copy of unreadable data instead of silently overwriting it.
+    try { localStorage.setItem(STORE + '-damaged', localStorage.getItem(STORE)); } catch (_) {}
+    save = fresh();
+  }
+  function persist() {
+    try { localStorage.setItem(STORE, JSON.stringify(save)); }
+    catch (e) { if (!saveBroken) { saveBroken = true; toast('This browser is not saving progress'); } }
+  }
+
+  // ---------- Tile pictures ----------
+  const C = { red: '#d12f3f', green: '#12805c', blue: '#1f5fbf', ink: '#1c2433', gold: '#c98a00', plum: '#8a3ea8' };
+  const text = (x, y, size, color, s, weight) =>
+    `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${weight || 700}" text-anchor="middle" font-family="'PingFang SC','Songti SC',serif">${s}</text>`;
+  const PIPS = {
+    1: [[15, 20]], 2: [[15, 11], [15, 29]], 3: [[8, 9], [15, 20], [22, 31]],
+    4: [[9, 11], [21, 11], [9, 29], [21, 29]], 5: [[8, 9], [22, 9], [15, 20], [8, 31], [22, 31]],
+    6: [[9, 9], [21, 9], [9, 20], [21, 20], [9, 31], [21, 31]],
+    7: [[7, 7], [15, 11], [23, 15], [9, 25], [21, 25], [9, 34], [21, 34]],
+    8: [[9, 7], [21, 7], [9, 15.5], [21, 15.5], [9, 24.500], [21, 24.500], [9, 33], [21, 33]],
+    9: [[7, 9], [15, 9], [23, 9], [7, 20], [15, 20], [23, 20], [7, 31], [15, 31], [23, 31]]
+  };
+  const colorAt = (n, i) => [C.blue, C.green, C.red][n === 1 ? 2 : (n % 2 ? i : Math.floor(i / 2)) % 3];
+  const petals = (cx, cy, color) => [0, 72, 144, 216, 288].map(a =>
+    `<ellipse cx="${cx}" cy="${cy - 6}" rx="3.800" ry="6" fill="${color}" transform="rotate(${a} ${cx} ${cy})"/>`).join('') +
+    `<circle cx="${cx}" cy="${cy}" r="2.800" fill="${C.gold}"/>`;
+
+  function art(face) {
+    const s = face[0], n = +face[1];
+    let out = '';
+    if (s === 'd') {
+      const r = n === 1 ? 10 : n <= 3 ? 5 : n <= 6 ? 4.600 : 3.500;
+      out = PIPS[n].map(([x, y], i) =>
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="${colorAt(n, i)}"/><circle cx="${x}" cy="${y}" r="${r * .42}" fill="#fffdf6"/>` +
+        (n === 1 ? `<circle cx="${x}" cy="${y}" r="2.200" fill="${C.green}"/>` : '')).join('');
+    } else if (s === 'b') {
+      if (n === 1) { // a single stalk with leaves
+        out = `<rect x="12.500" y="7" width="5" height="27" rx="2.500" fill="${C.green}"/>` +
+          `<path d="M12.500 17Q4 16 4 8Q12 9 12.500 17M17.500 27Q26 26 26 18Q18 19 17.500 27" fill="${C.green}"/>` +
+          `<path d="M11.500 16h7M11.500 25h7" stroke="${C.red}" stroke-width="2"/>`;
+      } else {
+        const h = n <= 3 ? 13 : n <= 6 ? 9 : 7.400;
+        out = PIPS[n].map(([x, y], i) => {
+          const col = (n === 5 && i === 2) || (n === 7 && i < 3) || (n === 9 && i % 3 === 1) ? C.red : C.green;
+          return `<rect x="${x - 2.200}" y="${y - h / 2}" width="4.400" height="${h}" rx="2" fill="${col}"/>` +
+            `<path d="M${x - 3} ${y}h6" stroke="${col}" stroke-width="1.800"/>`;
+        }).join('');
+      }
+    } else if (s === 'c') {
+      out = text(15, 18, 18, C.ink, '一二三四五六七八九'[n - 1]) + text(15, 36, 16, C.red, '萬');
+    } else if (s === 'w') {
+      out = text(15, 29, 23, C.ink, '東南西北'[n - 1]);
+    } else if (s === 'g') {
+      out = n === 1 ? text(15, 29, 25, C.red, '中') : n === 2 ? text(15, 29, 23, C.green, '發')
+        : `<rect x="6" y="7" width="18" height="26" rx="2" fill="none" stroke="${C.blue}" stroke-width="2.600"/><rect x="10" y="11" width="10" height="18" fill="none" stroke="${C.blue}" stroke-width="1.200"/>`;
+    } else if (s === 'f') {
+      out = petals(15, 23, [C.red, C.plum, C.blue, '#e0662a'][n - 1]);
+    } else {
+      out = [
+        `<path d="M15 33V20M15 22Q5 21 6 11Q15 12 15 22M15 19Q24 18 24 9Q15 10 15 19" fill="${C.green}" stroke="${C.green}" stroke-width="2"/>`,
+        `<circle cx="15" cy="22" r="6.500" fill="${C.gold}"/><path d="M15 9v4M15 31v4M2 22h4M24 22h4M6 13l3 3M21 28l3 3M24 13l-3 3M9 28l-3 3" stroke="${C.gold}" stroke-width="2.200" stroke-linecap="round"/>`,
+        `<path d="M15 8l3 8 7-2-3 8 4 4-9 2v7h-2v-7l-9-2 4-4-3-8 7 2z" fill="#d2571e"/>`,
+        `<path d="M15 9v26M4 16l22 12M4 28l22-12M11 11l4 4 4-4M11 33l4-4 4 4" fill="none" stroke="${C.blue}" stroke-width="2" stroke-linecap="round"/>`
+      ][n - 1];
+    }
+    // Small corner letter for tiles that are hard to read by picture alone.
+    const tag = s === 'w' ? 'ESWN'[n - 1] : s === 'c' ? n : s === 'f' ? 'FL' : s === 's' ? 'SE' : '';
+    return `<svg viewBox="0 0 30 40">${out}${tag ? `<text x="3" y="7" font-size="6.500" font-weight="700" fill="#6d6a60">${tag}</text>` : ''}</svg>`;
+  }
+
+  // ---------- Game ----------
+  let board, alive, selected = null, els = [], sheetOpen = false;
+
+  // "locked" holds matches made before a shuffle: still gone, but no longer undoable.
+  function removedSet() { return new Set(board.removed.concat(board.locked || []).flat()); }
+
+  function loadLevel() {
+    if (!save.board) {
+      const made = E.makeLevel(save.salt, save.level, new Set(save.seen));
+      save.seen.push(made.shapeHash);
+      save.board = { tiles: made.tiles, original: made.tiles.map(t => t.f), removed: [], locked: [], time: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0 };
+      persist();
+    }
+    board = save.board;
+    const gone = removedSet();
+    alive = new Set(board.tiles.map((_, i) => i).filter(i => !gone.has(i)));
+    selected = null;
+    document.documentElement.style.setProperty('--hue', (190 + (save.level - 1) * 47) % 360);
+    $('levelName').textContent = 'Level ' + save.level;
+    $('sub').textContent = board.tiles.length + ' tiles';
+    build();
+    if (!alive.size) finish();
+  }
+
+  function build() {
+    const host = $('board');
+    host.textContent = '';
+    els = board.tiles.map((t, i) => {
+      const b = document.createElement('button');
+      b.className = 'tile' + (alive.has(i) ? '' : ' gone');
+      b.innerHTML = art(t.f);
+      b.setAttribute('aria-label', describe(t.f));
+      b.addEventListener('click', () => tap(i));
+      host.appendChild(b);
+      return b;
+    });
+    layout();
+    update();
+  }
+
+  function describe(f) {
+    const names = { d: 'dots', b: 'bamboo', c: 'characters' };
+    if (names[f[0]]) return f[1] + ' ' + names[f[0]];
+    if (f[0] === 'w') return ['east', 'south', 'west', 'north'][f[1] - 1] + ' wind';
+    if (f[0] === 'g') return ['red', 'green', 'white'][f[1] - 1] + ' dragon';
+    return (f[0] === 'f' ? 'flower ' : 'season ') + f[1];
+  }
+
+  function layout() {
+    if (!board) return;
+    const area = $('area'), W = area.clientWidth, H = area.clientHeight;
+    const xs = board.tiles.map(t => t.x), ys = board.tiles.map(t => t.y);
+    const minX = Math.min(...xs), minY = Math.min(...ys);
+    const cols = (Math.max(...xs) - minX + 2) / 2, rows = (Math.max(...ys) - minY + 2) / 2;
+    const layers = Math.max(...board.tiles.map(t => t.z));
+    const LIFT = 0.1; // how far each layer is raised, in tile widths
+    const tw = Math.min(62, (W - 14) / (cols + layers * LIFT + 0.1), (H - 14) / (rows * RATIO + layers * LIFT + 0.1));
+    const th = tw * RATIO, lift = tw * LIFT;
+    const ox = (W - cols * tw - layers * lift) / 2 + layers * lift;
+    const oy = (H - rows * th - layers * lift) / 2 + layers * lift;
+    board.tiles.forEach((t, i) => {
+      const s = els[i].style;
+      s.left = ox + (t.x - minX) * tw / 2 - t.z * lift + 'px';
+      s.top = oy + (t.y - minY) * th / 2 - t.z * lift + 'px';
+      s.width = tw - 1.500 + 'px';
+      s.height = th - 1.500 + 'px';
+      s.zIndex = t.z * 100 + t.x + t.y;
+    });
+  }
+
+  function update() {
+    const free = new Set(E.freeIndexes(board.tiles, alive));
+    els.forEach((el, i) => {
+      el.classList.toggle('blocked', !free.has(i));
+      el.classList.toggle('dim', save.dim);
+      el.classList.toggle('selected', i === selected);
+      el.classList.toggle('gone', !alive.has(i));
+    });
+    $('left').textContent = alive.size;
+    $('moves').textContent = E.availablePairs(board.tiles, alive).length;
+    $('undo').disabled = !board.removed.length;
+    $('time').textContent = clock(board.time);
+  }
+
+  function tap(i) {
+    if (!alive.has(i)) return;
+    els.forEach(e => e.classList.remove('hint', 'nope'));
+    if (!E.freeIndexes(board.tiles, alive).includes(i)) {
+      void els[i].offsetWidth; // restart the wiggle
+      els[i].classList.add('nope');
+      return toast('That tile is blocked');
+    }
+    if (selected === null || selected === i) { selected = selected === i ? null : i; return update(); }
+    if (E.matchKey(board.tiles[selected].f) !== E.matchKey(board.tiles[i].f)) { selected = i; return update(); }
+    const pair = [selected, i];
+    pair.forEach(p => { alive.delete(p); sparks(els[p]); });
+    board.removed.push(pair);
+    save.totals.pairs++;
+    selected = null;
+    persist();
+    update();
+    if (!alive.size) setTimeout(finish, 350);
+    else if (!E.availablePairs(board.tiles, alive).length) setTimeout(stuck, 400);
+  }
+
+  function sparks(el) {
+    const x = el.offsetLeft + el.offsetWidth / 2, y = el.offsetTop + el.offsetHeight / 2;
+    for (let k = 0; k < 7; k++) {
+      const d = document.createElement('i'), a = Math.random() * 6.28, r = 24 + Math.random() * 26;
+      d.className = 'spark';
+      d.style.cssText = `left:${x - 4}px;top:${y - 4}px;background:hsl(${k * 52} 90% 65%);--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px`;
+      $('board').appendChild(d);
+      setTimeout(() => d.remove(), 650);
+    }
+  }
+
+  function undo() {
+    const pair = board.removed.pop();
+    if (!pair) return;
+    pair.forEach(i => alive.add(i));
+    board.undos++; save.totals.undos++; save.totals.pairs--;
+    selected = null;
+    persist(); update();
+  }
+
+  function hint() {
+    const pairs = E.availablePairs(board.tiles, alive);
+    if (!pairs.length) return stuck();
+    // Suggest the match that frees up the most.
+    let best = pairs[0], score = -1;
+    for (const p of pairs) {
+      const rest = new Set(alive); p.forEach(i => rest.delete(i));
+      const s = E.freeIndexes(board.tiles, rest).length + (board.tiles[p[0]].z + board.tiles[p[1]].z) / 2;
+      if (s > score) { score = s; best = p; }
+    }
+    board.hints++; save.totals.hints++;
+    persist();
+    els.forEach(e => e.classList.remove('hint'));
+    best.forEach(i => { void els[i].offsetWidth; els[i].classList.add('hint'); });
+  }
+
+  function shuffleBoard() {
+    const result = E.reshuffle(board.tiles, alive, save.salt + Date.now());
+    if (!result) { toast('A shuffle cannot fix this one'); return false; }
+    for (const i of alive) board.tiles[i].f = result.faces[i];
+    // Old removed tiles no longer pair with the new deal, so undo history ends here.
+    board.shuffles++; save.totals.shuffles++;
+    board.locked = board.locked.concat(board.removed);
+    board.removed = [];
+    selected = null;
+    persist(); build();
+    return true;
+  }
+
+  function restart() {
+    save.totals.pairs -= board.removed.length + board.locked.length;
+    board.removed = []; board.locked = [];
+    board.original.forEach((f, i) => { board.tiles[i].f = f; });
+    board.restarts++; save.totals.restarts++; save.totals.streak = 0;
+    persist(); close(); loadLevel();
+  }
+
+  function finish() {
+    const helps = board.hints + board.undos + board.shuffles + board.restarts;
+    const stars = helps === 0 ? 3 : (helps <= 3 && !board.shuffles && !board.restarts) ? 2 : 1;
+    const t = save.totals, secs = Math.round(board.time), count = board.tiles.length;
+    const level = save.level;
+    const record = !t.fastest || secs / count < t.fastest.secs / t.fastest.tiles;
+    if (record) t.fastest = { secs, tiles: count, level };
+    t.cleared++; t.time += secs; t.stars += stars;
+    if (stars === 3) { t.perfect++; t.streak++; t.bestStreak = Math.max(t.bestStreak, t.streak); }
+    else t.streak = 0;
+    const today = dayNumber(new Date());
+    if (!save.days.includes(today)) save.days.push(today);
+    save.history.push({ level, secs, tiles: count, stars, at: Date.now() });
+    save.history = save.history.slice(-200);
+    save.level++; save.board = null;
+    persist();
+    show(`<h2>Level ${level} cleared</h2>
+      <div class="stars">${'★'.repeat(stars)}<i>${'★'.repeat(3 - stars)}</i></div>
+      <p>${stars === 3 ? 'No help used.' : 'Clear a level without help for 3 stars.'}${record && t.cleared > 1 ? ' Your quickest pace yet.' : ''}</p>
+      <div class="grid">${stat(clock(secs), 'time')}${stat((secs / (count / 2)).toFixed(1) + 's', 'per match')}${stat(t.streak, 'clean streak')}</div>
+      <div class="actions"><button class="btn primary" data-do="next">Level ${level + 1}</button>
+      <button class="btn" data-do="stats">See all stats</button></div>`, false);
+  }
+
+  function stuck() {
+    show(`<h2>No matches left</h2><p>${alive.size} tiles are still on the board.</p>
+      <div class="actions">
+      <button class="btn primary" data-do="stuckShuffle">Shuffle the rest</button>
+      <button class="btn" data-do="stuckUndo" ${board.removed.length ? '' : 'disabled'}>Undo last match</button>
+      <button class="btn" data-do="restart">Restart level</button></div>`, true);
+  }
+
+  // ---------- Stats ----------
+  const dayNumber = d => Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000);
+  function dayStreak() {
+    const days = new Set(save.days);
+    let d = dayNumber(new Date()), n = 0;
+    if (!days.has(d)) d--; // today is not over yet
+    while (days.has(d)) { n++; d--; }
+    return n;
+  }
+  function clock(s) {
+    s = Math.floor(s);
+    const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+  }
+  const stat = (v, label) => `<div class="stat"><b>${v}</b><span>${label}</span></div>`;
+
+  function statsScreen(afterWin) {
+    const t = save.totals, h = save.history;
+    const recent = h.slice(-20);
+    const pace = recent.map(r => r.secs / (r.tiles / 2));
+    const top = Math.max(...pace, 1);
+    show(`<h2>Your stats</h2>
+      <div class="grid">
+        ${stat(t.cleared, 'levels cleared')}${stat(t.stars, 'stars')}${stat(t.perfect, '3 star clears')}
+        ${stat(t.streak, 'clean streak')}${stat(t.bestStreak, 'best streak')}${stat(dayStreak(), 'days in a row')}
+        ${stat(clock(t.time), 'time on cleared levels')}${stat(t.cleared ? clock(t.time / t.cleared) : '-', 'average level')}${stat(save.days.length, 'days played')}
+        ${stat(t.fastest ? (t.fastest.secs / (t.fastest.tiles / 2)).toFixed(1) + 's' : '-', t.fastest ? 'best per match (level ' + t.fastest.level + ')' : 'best per match')}
+        ${stat(t.pairs, 'matches made')}${stat(t.restarts, 'restarts')}
+        ${stat(t.hints, 'hints')}${stat(t.undos, 'undos')}${stat(t.shuffles, 'shuffles')}
+      </div>
+      ${recent.length ? `<h3>Seconds per match, last ${recent.length} levels (shorter is faster)</h3>
+      <div class="bars">${pace.map(p => `<div style="height:${p / top * 100}%"></div>`).join('')}</div>
+      <h3>Recent levels</h3><table><tr><th>Level</th><th>Tiles</th><th>Time</th><th>Stars</th></tr>
+      ${h.slice(-10).reverse().map(r => `<tr><td>${r.level}</td><td>${r.tiles}</td><td>${clock(r.secs)}</td><td>${'★'.repeat(r.stars)}</td></tr>`).join('')}</table>` : ''}
+      <div class="actions">${afterWin
+        ? `<button class="btn primary" data-do="next">Play level ${save.level}</button>`
+        : `<button class="btn primary" data-do="close">Back to the game</button>
+        <button class="btn" data-do="dim">${save.dim ? 'Stop dimming' : 'Dim'} blocked tiles</button>
+        <button class="btn" data-do="restart">Restart this level</button>`}
+      </div>`, !afterWin);
+  }
+
+  // ---------- Sheet, toast, timer ----------
+  let dismissable = false;
+  function show(html, canClose) {
+    dismissable = canClose; sheetOpen = true;
+    $('panel').innerHTML = html;
+    $('panel').scrollTop = 0;
+    $('sheet').hidden = false;
+  }
+  function close() { sheetOpen = false; $('sheet').hidden = true; }
+  const actions = {
+    close,
+    next() { close(); loadLevel(); },
+    stats() { statsScreen(true); },
+    restart,
+    dim() { save.dim = !save.dim; persist(); update(); statsScreen(); },
+    stuckShuffle() { close(); shuffleBoard(); },
+    stuckUndo() { close(); undo(); }
+  };
+  $('sheet').addEventListener('click', e => {
+    const b = e.target.closest('[data-do]');
+    if (b) actions[b.dataset.do]();
+    else if (e.target.id === 'sheet' && dismissable) close();
+  });
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg; t.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
+  }
+
+  // The clock only runs while the game is on screen with nothing covering it.
+  let last = performance.now(), ticks = 0;
+  setInterval(() => {
+    const now = performance.now(), step = Math.min(1, (now - last) / 1000);
+    last = now;
+    if (document.hidden || sheetOpen || !save.board) return;
+    save.board.time += step;
+    $('time').textContent = clock(save.board.time);
+    if (++ticks % 20 === 0) persist();
+  }, 250);
+  document.addEventListener('visibilitychange', () => { last = performance.now(); if (document.hidden) persist(); });
+  window.addEventListener('pagehide', persist);
+
+  $('undo').onclick = undo;
+  $('hint').onclick = hint;
+  $('shuffle').onclick = shuffleBoard;
+  $('menu').onclick = () => statsScreen(false);
+  new ResizeObserver(layout).observe($('area'));
+
+  loadLevel();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+})();
