@@ -18,13 +18,15 @@ for (let level = 1; level <= N; level++) {
   });
   // Replay the solution under the real game rules.
   const alive = new Set(L.tiles.map((_, i) => i));
-  for (const [a, b] of L.solution) {
-    const free = E.freeIndexes(L.tiles, alive);
-    assert(free.includes(a) && free.includes(b), 'blocked tile in solution ' + level);
-    assert.strictEqual(E.matchKey(L.tiles[a].f), E.matchKey(L.tiles[b].f));
-    alive.delete(a); alive.delete(b);
+  const waiting = [];
+  for (const i of L.solution) {
+    assert(E.freeIndexes(L.tiles, alive).includes(i), 'blocked tile in solution ' + level);
+    alive.delete(i);
+    const at = waiting.findIndex(h => E.matchKey(L.tiles[h].f) === E.matchKey(L.tiles[i].f));
+    if (at < 0) waiting.push(i); else waiting.splice(at, 1);
+    assert(waiting.length < 4, 'tray overflow ' + level);
   }
-  assert.strictEqual(alive.size, 0);
+  assert.strictEqual(alive.size + waiting.length, 0, 'not cleared ' + level);
 }
 assert.strictEqual(deals.size, N);
 // Shuffle with tiles held in the tray: the promised solution must really clear the board.
@@ -60,5 +62,16 @@ for (let level = 1; level <= 600; level++) {
   assert.strictEqual(alive.size + held.length, 0, 'not cleared ' + level);
   shuffles++;
 }
+// Themes: never the same recipe or name twice, and neighbours always look different.
+const used = new Set();
+let before = null;
+for (let level = 1; level <= N * 3; level++) {
+  const t = E.makeTheme('test', level, used);
+  assert(!used.has(t.key) && !used.has(t.name), 'repeated theme at ' + level);
+  used.add(t.key).add(t.name);
+  if (before) assert(['pattern', 'land', 'style', 'face', 'edge', 'corner', 'frame'].every(k => before[k] !== t[k]), 'neighbours alike ' + level);
+  before = t;
+}
+console.log(`OK: ${N * 3} themes, no recipe or name repeated.`);
 console.log(`OK: ${shuffles} shuffles with a part-filled tray were all solvable.`);
 console.log(`OK: ${N} levels, all solvable, all shapes and deals different. Slowest build ${worst} ms.`);

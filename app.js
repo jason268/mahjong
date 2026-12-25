@@ -5,13 +5,15 @@
   const STORE = 'mahjong-save-v1';
   const RATIO = 1.32; // tile height compared with width
   const SLOTS = 4;    // tray size: fill it without a match and the level starts over
+  const RULES = 2;    // goes up when the way levels are dealt changes
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)'); // iPhone "Reduce Motion"
 
   // ---------- Saved data (stays on this phone) ----------
   function fresh() {
     const bytes = crypto.getRandomValues(new Uint32Array(2));
     return {
       salt: bytes[0].toString(36) + bytes[1].toString(36), // makes this phone's levels its own
-      level: 1, seen: [], board: null, history: [], days: [], dim: true, haptics: true,
+      level: 1, seen: [], themes: [], board: null, history: [], days: [], haptics: true,
       totals: { cleared: 0, time: 0, pairs: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0,
         perfect: 0, streak: 0, bestStreak: 0, stars: 0, fastest: null, fails: 0 }
     };
@@ -118,6 +120,135 @@
     navWraps.forEach(w => { w.querySelector('.ticker')?.remove(); addTicker(w); });
   }
 
+  // ---------- Scenery ----------
+  // Every level gets its own theme, drawn here from shapes. No picture files.
+  const n1 = v => Math.round(v * 10) / 10;
+
+  // Faint background pattern: [width, height, drawing]
+  const TILES = {
+    waves: [56, 28, '<circle cx="0" cy="28" r="27"/><circle cx="0" cy="28" r="17"/><circle cx="56" cy="28" r="27"/><circle cx="56" cy="28" r="17"/><circle cx="28" cy="14" r="13"/>'],
+    rings: [48, 48, '<circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="8"/>'],
+    hexes: [42, 72, '<path d="M21 0 42 12V36L21 48 0 36V12zM21 48v24"/>'],
+    diamonds: [36, 52, '<path d="M18 2 34 26 18 50 2 26zM18 16l7 10-7 10-7-10z"/>'],
+    dots: [30, 30, '<circle cx="8" cy="8" r="3"/><circle cx="23" cy="23" r="1.500"/>'],
+    zigzag: [40, 24, '<path d="M0 18 10 6 20 18 30 6 40 18"/>'],
+    arches: [44, 44, '<path d="M2 44V24a20 20 0 0 1 40 0v20M12 44V26a10 10 0 0 1 20 0v18"/>'],
+    crosses: [40, 40, '<path d="M14 20h12M20 14v12M0 0l5 5M40 0l-5 5M0 40l5-5M40 40l-5-5"/>']
+  };
+
+  // One layer of scenery across a 400 by 160 strip.
+  function land(kind, r, base, height) {
+    let d = `M0 160V${base}`, x = 0;
+    const up = () => n1(base - height * (0.3 + r() * 0.7));
+    while (x < 400) {
+      if (kind === 'peaks') { const w = 50 + r() * 70; d += `L${n1(x + w / 2)} ${up()}L${n1(x + w)} ${n1(base - r() * 14)}`; x += w; }
+      else if (kind === 'hills') { const w = 90 + r() * 90; d += `Q${n1(x + w / 2)} ${n1(base - height * (0.5 + r()))} ${n1(x + w)} ${base}`; x += w; }
+      else if (kind === 'dunes') { const w = 140 + r() * 100, top = up(); d += `Q${n1(x + w * .55)} ${top} ${n1(x + w * .7)} ${top}Q${n1(x + w * .75)} ${base} ${n1(x + w)} ${base}`; x += w; }
+      else if (kind === 'skyline') { const w = 18 + r() * 30, top = up(); d += `V${top}H${n1(x + w * .4)}v${-n1(r() * 10)}h${n1(w * .2)}V${top}H${n1(x + w)}V${base}`; x += w; }
+      else if (kind === 'pines') { const w = 16 + r() * 20, top = up(), h = base - top; d += `L${n1(x + w * .3)} ${n1(base - h * .5)}h${-n1(w * .1)}L${n1(x + w / 2)} ${top}L${n1(x + w * .8)} ${n1(base - h * .5)}h${-n1(w * .1)}L${n1(x + w)} ${base}`; x += w; }
+      else if (kind === 'sea') { const w = 36 + r() * 24; d += `q${n1(w * .5)} ${-n1(8 + r() * height * .25)} ${n1(w)} 0`; x += w; }
+      else { const w = 60 + r() * 80, top = up(); d += `L${n1(x + w * .15)} ${top}H${n1(x + w * .7)}L${n1(x + w * .85)} ${base}H${n1(x + w)}`; x += w; }
+    }
+    return d + `V160z`;
+  }
+
+  function skyObject(t, glow) {
+    const at = `left:${t.orbX}%;top:${t.orbY}%`;
+    if (t.orb === 'aurora') return [0, 1, 2].map(k => `<div class="aurora" style="top:${t.orbY - 6 + k * 7}%;animation-delay:-${k * 4}s;--a:hsl(${(t.hue + 60 + k * 45) % 360} 90% 65%)"></div>`).join('');
+    if (t.orb === 'twins') return `<div class="orb" style="${at};--orb:${glow}"></div><div class="orb small" style="left:${(t.orbX + 26) % 80}%;top:${t.orbY + 7}%;--orb:${glow}"></div>`;
+    return `<div class="orb ${t.orb}" style="${at};--orb:${glow}"></div>`;
+  }
+
+  const FACE = { ivory: '#fbf6e8', porcelain: '#ffffff', mint: '#e2f6e6', blush: '#ffeae8', butter: '#fff2bd', lilac: '#eee6ff', ice: '#e0f2ff' };
+  const EDGE = { bone: ['#e3d8b9', '#a8986c'], jade: ['#3fae7c', '#17674a'], lacquer: ['#d8434f', '#8c1c2b'], gold: ['#f0c24a', '#a87812'],
+    cobalt: ['#4a7be0', '#22448f'], bamboo: ['#d9a15b', '#8a5a24'], plum: ['#a75cc0', '#642c7c'], teal: ['#34b9c4', '#12707a'], onyx: ['#4a4f5c', '#14161c'] };
+  const CORNER = { soft: '16% / 12%', square: '5% / 4%', round: '30% / 22%', leaf: '34% 6% / 26% 5%' };
+  const FONT = { rounded: 'ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold"', serif: 'ui-serif, "New York", Georgia',
+    futura: 'Futura, "Trebuchet MS"', copperplate: 'Copperplate, "Copperplate Gothic Light", serif',
+    typewriter: '"American Typewriter", "Courier New"', didot: 'Didot, "Bodoni 72", serif' };
+  const GRAIN = {
+    plain: 'none',
+    linen: 'repeating-linear-gradient(0deg, #8a6d3b12 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, #8a6d3b12 0 1px, transparent 1px 3px)',
+    marble: 'linear-gradient(115deg, transparent 30%, #6b7a9a26 33%, transparent 37%, transparent 62%, #6b7a9a1f 64%, transparent 71%)',
+    wood: 'repeating-radial-gradient(ellipse at 120% 50%, #a0692a1c 0 2px, transparent 2px 7px)',
+    speckle: 'radial-gradient(#6d573533 .7px, transparent 1px)'
+  };
+
+  // Colors and shapes of the tiles themselves. Set on the page so the tray matches.
+  function styleTiles(t) {
+    const root = document.documentElement, set = (k, v) => root.style.setProperty(k, v);
+    set('--face', FACE[t.face]);
+    set('--side1', EDGE[t.edge][0]);
+    set('--side2', EDGE[t.edge][1]);
+    set('--radius', CORNER[t.corner]);
+    set('--grain', GRAIN[t.grain]);
+    set('--grain-size', t.grain === 'speckle' ? '6px 6px' : 'auto');
+    set('--title-font', FONT[t.font]);
+    root.dataset.frame = t.frame;
+  }
+
+  function setScene(t) {
+    styleTiles(t);
+    const root = document.documentElement.style, second = (t.hue + t.shift + 360) % 360;
+    const mid = (t.hue + t.shift / 2 + 360) % 360, third = (t.hue + 180) % 360;
+    root.setProperty('--hue', t.hue);
+    const glow = `hsl(${second} 100% 88%)`;
+    root.setProperty('--bit', glow);
+    const r = E.rng('scene' + t.seed);
+    const hsl = (h, s, l, a) => `hsl(${Math.round((h + 360) % 360)} ${s}% ${l}% / ${a === undefined ? 1 : a})`;
+
+    // Each style paints the whole background in its own way.
+    let paint, extra = '', patternOpacity = 0, patternScale = 1;
+    if (t.style === 'scenic') {
+      paint = `linear-gradient(180deg, ${hsl(t.hue, 65, 10 + t.light / 2)}, ${hsl(mid, 62, 30 + t.light)} 50%, ${hsl(second, 85, 58 + t.light / 2)})`;
+      extra = skyObject(t, glow) + `<svg class="land" viewBox="0 0 400 160" preserveAspectRatio="none">
+        <path fill="${hsl(second, 50, 30)}" d="${land(t.land, r, 100, 75)}"/><path fill="${hsl(t.hue, 60, 13)}" d="${land(t.land, r, 135, 55)}"/></svg>`;
+    } else if (t.style === 'felt') { // one rich color with a big bold pattern
+      paint = `radial-gradient(circle at 50% 40%, ${hsl(mid, 80, 38)}, ${hsl(mid, 85, 16)})`;
+      patternOpacity = .22; patternScale = 2;
+    } else if (t.style === 'sunburst') {
+      paint = `repeating-conic-gradient(from ${t.seed % 30}deg at ${20 + t.orbX}% ${t.orbY + 8}%, ${hsl(t.hue, 75, 46)} 0 9deg, ${hsl(t.hue, 75, 34)} 9deg 18deg)`;
+      extra = `<div class="disc" style="left:${20 + t.orbX}%;top:${t.orbY + 8}%;background:${hsl(second, 95, 70)}"></div>`;
+    } else if (t.style === 'stripes') {
+      const angle = 25 + t.seed % 130, w = 34 + t.seed % 40;
+      paint = `repeating-linear-gradient(${angle}deg, ${hsl(t.hue, 70, 28)} 0 ${w}px, ${hsl(mid, 72, 40)} ${w}px ${w * 2}px, ${hsl(second, 78, 52)} ${w * 2}px ${w * 2 + 10}px, ${hsl(mid, 72, 40)} ${w * 2 + 10}px ${w * 3}px)`;
+    } else if (t.style === 'blobs') { // bright splashes of color
+      paint = `${hsl(t.hue, 75, 34)}`;
+      extra = [second, third, mid, second + 60, t.hue - 50].map((h, k) =>
+        `<div class="blob" style="left:${Math.floor(r() * 90) - 25}%;top:${k * 21 - 10}%;background:${hsl(h, 90, 60)};animation-delay:-${k * 3}s"></div>`).join('');
+    } else if (t.style === 'circles') { // huge rings
+      paint = `repeating-radial-gradient(circle at ${t.orbX}% ${20 + t.orbY * 2}%, ${hsl(t.hue, 68, 24)} 0 38px, ${hsl(second, 70, 46)} 38px 52px, ${hsl(mid, 65, 34)} 52px 76px)`;
+    } else if (t.style === 'tartan') {
+      const w = 48 + t.seed % 36;
+      paint = `repeating-linear-gradient(0deg, transparent 0 ${w}px, ${hsl(second, 85, 60, .45)} ${w}px ${w * 1.5}px, transparent ${w * 1.5}px ${w * 2}px, #0005 ${w * 2}px ${w * 2 + 6}px),
+        repeating-linear-gradient(90deg, transparent 0 ${w}px, ${hsl(third, 80, 55, .45)} ${w}px ${w * 1.5}px, transparent ${w * 1.5}px ${w * 2}px, #0005 ${w * 2}px ${w * 2 + 6}px), ${hsl(t.hue, 60, 26)}`;
+    } else { // spotlight: near black with one vivid glow and a neon pattern
+      paint = `radial-gradient(ellipse 80% 45% at 50% 52%, ${hsl(t.hue, 95, 42)}, ${hsl(second, 80, 12)} 70%, #05060a)`;
+      patternOpacity = .16; patternScale = 1.4;
+    }
+
+    const [w, h, shapes] = TILES[t.pattern];
+    const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" fill="none" stroke="white" stroke-width="1.500">${shapes}</svg>`;
+    const pattern = patternOpacity ? `<div class="pattern" style="opacity:${patternOpacity};background-image:url('data:image/svg+xml,${encodeURIComponent(tile).replace(/'/g, '%27')}');background-size:${w * patternScale}px ${h * patternScale}px"></div>` : '';
+    let bits = '';
+    for (let k = 0; k < 18; k++) {
+      bits += `<i class="bit ${t.bits}" style="left:${Math.floor(r() * 100)}%;top:${Math.floor(r() * 100)}%;animation-delay:-${n1(r() * 14)}s;animation-duration:${11 + k % 7}s;--size:${5 + Math.floor(r() * 7)}px"></i>`;
+    }
+    const scene = $('scene');
+    scene.style.background = paint;
+    scene.innerHTML = pattern + extra + bits;
+  }
+
+  // The theme is picked once per level and remembered, so it never comes round again.
+  function themeFor(boardNow) {
+    if (!boardNow.theme || !boardNow.theme.style) { // older themes had no tile style
+      boardNow.theme = E.makeTheme(save.salt, save.level, new Set(save.themes));
+      save.themes.push(boardNow.theme.key, boardNow.theme.name);
+      persist();
+    }
+    return boardNow.theme;
+  }
+
   // ---------- Game ----------
   let board, alive, els = [], sheetOpen = false;
 
@@ -125,10 +256,13 @@
   const keyOf = i => E.matchKey(board.tiles[i].f);
 
   function loadLevel() {
+    // A level that was dealt the old way and not yet started is dealt again.
+    const b = save.board;
+    if (b && b.rules !== RULES && !(b.gone && b.gone.length) && !(b.tray && b.tray.length) && !b.removed) save.board = null;
     if (!save.board) {
       const made = E.makeLevel(save.salt, save.level, new Set(save.seen));
       save.seen.push(made.shapeHash);
-      save.board = { tiles: made.tiles, original: made.tiles.map(t => t.f), gone: [], tray: [], moves: [], time: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0 };
+      save.board = { rules: RULES, tiles: made.tiles, original: made.tiles.map(t => t.f), gone: [], tray: [], moves: [], time: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0 };
       persist();
     }
     // A level saved before the tray existed keeps its cleared tiles.
@@ -141,10 +275,12 @@
     board = save.board;
     const off = new Set(board.gone.concat(board.tray)); // cleared, or waiting in the tray
     alive = new Set(board.tiles.map((_, i) => i).filter(i => !off.has(i)));
-    document.documentElement.style.setProperty('--hue', (190 + (save.level - 1) * 47) % 360);
+    const theme = themeFor(board);
+    setScene(theme);
     $('levelName').textContent = 'Level ' + save.level;
-    $('sub').textContent = board.tiles.length + ' tiles';
+    $('sub').textContent = theme.name;
     build();
+    dealIn();
     if (trayFull()) failed();
     else if (!alive.size) finish();
   }
@@ -184,11 +320,12 @@
     const minX = Math.min(...xs), minY = Math.min(...ys);
     const cols = (Math.max(...xs) - minX + 2) / 2, rows = (Math.max(...ys) - minY + 2) / 2;
     const layers = Math.max(...board.tiles.map(t => t.z));
-    const LIFT = 0.1; // how far each layer is raised, in tile widths
+    const LIFT = 0.05; // how far each layer is raised, in tile widths
     const tw = Math.min(62, (W - 14) / (cols + layers * LIFT + 0.1), (H - 14) / (rows * RATIO + layers * LIFT + 0.1));
     const th = tw * RATIO, lift = tw * LIFT;
     const ox = (W - cols * tw - layers * lift) / 2 + layers * lift;
     const oy = (H - rows * th - layers * lift) / 2 + layers * lift;
+    $('board').style.setProperty('--d', lift + 'px'); // thickness of one tile
     board.tiles.forEach((t, i) => {
       const s = els[i].style;
       s.left = ox + (t.x - minX) * tw / 2 - t.z * lift + 'px';
@@ -196,14 +333,90 @@
       s.width = tw - 1.500 + 'px';
       s.height = th - 1.500 + 'px';
       s.zIndex = t.z * 100 + t.x + t.y;
+      els[i].style.setProperty('--z', t.z); // higher tiles cast a wider shadow
     });
+  }
+
+  // ---------- Movement ----------
+  const incoming = new Set(); // tiles still flying to the tray
+
+  // Tiles drop into place, bottom layer first.
+  function dealIn() {
+    if (still.matches) return;
+    els.forEach((el, i) => {
+      if (!alive.has(i)) return;
+      const t = board.tiles[i];
+      el.animate([
+        { opacity: 0, transform: 'translateY(-34px) scale(1.12) rotate(' + (i % 2 ? 7 : -7) + 'deg)' },
+        { opacity: 1, transform: 'none' }
+      ], { duration: 340, delay: t.z * 110 + (t.x + t.y) * 9, easing: 'cubic-bezier(.25,1.4,.5,1)', fill: 'backwards' });
+    });
+  }
+
+  // A copy of a tile that floats above the screen while it moves.
+  function ghost(i, box) {
+    const g = document.createElement('div');
+    g.className = 'tile ghost';
+    g.innerHTML = art(board.tiles[i].f);
+    g.style.cssText = `left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`;
+    document.body.appendChild(g);
+    return g;
+  }
+
+  // Sends a tapped tile to its tray space. A matching pair then bursts.
+  function fly(i, from, slot, mate) {
+    const to = $('tray').children[slot].getBoundingClientRect();
+    if (still.matches) { incoming.delete(i); return; }
+    const waiting = mate === undefined ? null : ghost(mate, to);
+    const g = ghost(i, from);
+    g.animate([
+      { transform: 'none' },
+      { transform: `translate(${(to.left - from.left) * .5}px, ${(to.top - from.top) * .5 - 34}px) scale(1.18) rotate(${to.left > from.left ? 9 : -9}deg)` },
+      { transform: `translate(${to.left + to.width / 2 - from.left - from.width / 2}px, ${to.top + to.height / 2 - from.top - from.height / 2}px) scale(${to.width / from.width}, ${to.height / from.height})` }
+    ], { duration: 260, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => {
+      incoming.delete(i);
+      $('tray').querySelector(`[data-i="${i}"]`)?.classList.remove('incoming');
+      g.remove();
+      if (!waiting) return;
+      sparks(to);
+      const flash = ghost(i, to);
+      [waiting, flash].forEach((el, n) => el.animate([
+        { transform: 'none', opacity: 1, filter: 'brightness(1.5)' },
+        { transform: `translateX(${n ? 12 : -12}px) scale(1.45) rotate(${n ? 14 : -14}deg)`, opacity: 0, filter: 'brightness(2)' }
+      ], { duration: 300, easing: 'ease-out', fill: 'forwards' }).onfinish = () => el.remove());
+    };
+  }
+
+  // Now and then a light glides across a tile. Any tile, so it gives nothing away.
+  setInterval(() => {
+    if (document.hidden || sheetOpen || still.matches || !board) return;
+    const up = [...alive];
+    const el = els[up[Math.floor(Math.random() * up.length)]];
+    if (!el) return;
+    el.classList.add('sheen');
+    setTimeout(() => el.classList.remove('sheen'), 900);
+  }, 1100);
+
+  // Colored confetti when a level is cleared.
+  function celebrate() {
+    if (still.matches) return;
+    for (let k = 0; k < 70; k++) {
+      const c = document.createElement('i');
+      c.className = 'confetti';
+      c.style.cssText = `left:${Math.random() * 100}vw;background:hsl(${Math.random() * 360} 85% 62%)`;
+      document.body.appendChild(c);
+      c.animate([
+        { transform: 'translateY(-6vh) rotate(0deg)', opacity: 1 },
+        { transform: `translate(${(Math.random() - .5) * 140}px, ${70 + Math.random() * 40}vh) rotate(${Math.random() * 720 - 360}deg)`, opacity: 0 }
+      ], { duration: 1400 + Math.random() * 1200, delay: Math.random() * 350, easing: 'cubic-bezier(.2,.6,.6,1)', fill: 'both' })
+        .onfinish = () => c.remove();
+    }
   }
 
   function update() {
     const free = new Set(E.freeIndexes(board.tiles, alive));
     els.forEach((el, i) => {
       el.classList.toggle('blocked', !free.has(i));
-      el.classList.toggle('dim', save.dim);
       el.classList.toggle('gone', !alive.has(i));
     });
     $('left').textContent = alive.size;
@@ -220,7 +433,7 @@
     for (let n = 0; n < SLOTS; n++) {
       const i = board.tray[n];
       slots[n].innerHTML = i === undefined ? '' :
-        `<div class="tile" data-i="${i}" role="img" aria-label="in tray: ${describe(board.tiles[i].f)}">${art(board.tiles[i].f)}</div>`;
+        `<div class="tile${incoming.has(i) ? ' incoming' : ''}" data-i="${i}" role="img" aria-label="in tray: ${describe(board.tiles[i].f)}">${art(board.tiles[i].f)}</div>`;
     }
     $('tray').classList.toggle('warn', board.tray.length === SLOTS - 1);
   }
@@ -234,34 +447,36 @@
       els[i].classList.add('nope');
       return toast('That tile is blocked');
     }
+    const from = els[i].getBoundingClientRect();
     alive.delete(i);
     const at = board.tray.findIndex(h => keyOf(h) === keyOf(i));
+    let mateFound;
     if (at < 0) {
       board.tray.push(i);
       board.moves.push({ i });
+      incoming.add(i);
     } else {
       const mate = board.tray.splice(at, 1)[0];
       board.gone.push(mate, i);
       board.moves.push({ i, mate, at });
       save.totals.pairs++;
-      sparks(els[i]);
-      sparks($('tray').children[at]);
+      mateFound = mate;
     }
     if (trayFull()) { save.totals.fails = (save.totals.fails || 0) + 1; save.totals.streak = 0; }
     persist();
     update();
+    fly(i, from, at < 0 ? board.tray.length - 1 : at, mateFound);
     if (trayFull()) setTimeout(failed, 450);
     else if (!alive.size) setTimeout(() => { if (save.board && !alive.size) finish(); }, 350);
   }
 
-  function sparks(el) {
-    const box = el.getBoundingClientRect(), home = $('board').getBoundingClientRect();
-    const x = box.left - home.left + box.width / 2, y = box.top - home.top + box.height / 2;
-    for (let k = 0; k < 7; k++) {
-      const d = document.createElement('i'), a = Math.random() * 6.28, r = 24 + Math.random() * 26;
+  function sparks(box) {
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    for (let k = 0; k < 14; k++) {
+      const d = document.createElement('i'), a = Math.random() * 6.28, r = 30 + Math.random() * 40;
       d.className = 'spark';
-      d.style.cssText = `left:${x - 4}px;top:${y - 4}px;background:hsl(${k * 52} 90% 65%);--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px`;
-      $('board').appendChild(d);
+      d.style.cssText = `left:${x - 4}px;top:${y - 4}px;background:hsl(${k * 26} 90% 65%);--dx:${Math.cos(a) * r}px;--dy:${Math.sin(a) * r}px`;
+      document.body.appendChild(d);
       setTimeout(() => d.remove(), 650);
     }
   }
@@ -322,7 +537,7 @@
     // Earlier matches no longer fit the new deal, so undo history ends here.
     board.shuffles++; save.totals.shuffles++;
     board.moves = [];
-    persist(); build();
+    persist(); build(); dealIn();
   }
 
   // Back to the start of the level.
@@ -363,6 +578,7 @@
       <div class="grid">${stat(clock(secs), 'time')}${stat((secs / (count / 2)).toFixed(1) + 's', 'per match')}${stat(t.streak, 'clean streak')}</div>
       <div class="actions"><button class="btn primary" data-do="next">Level ${level + 1}</button>
       <button class="btn" data-do="stats">See all stats</button></div>`, false);
+    celebrate();
   }
 
   // ---------- Stats ----------
@@ -403,7 +619,6 @@
       <div class="actions">${afterWin
         ? `<button class="btn primary" data-do="next">Play level ${save.level}</button>`
         : `<button class="btn primary" data-do="close">Back to the game</button>
-        <button class="btn" data-do="dim">${save.dim ? 'Stop dimming' : 'Dim'} blocked tiles</button>
         ${canTick ? `<button class="btn" data-do="haptics">Turn haptics ${save.haptics ? 'off' : 'on'}</button>` : ''}
         <button class="btn" data-do="restart">Restart this level</button>`}
       </div>`, !afterWin);
@@ -423,7 +638,6 @@
     next() { close(); loadLevel(); },
     stats() { statsScreen(true); },
     restart,
-    dim() { save.dim = !save.dim; persist(); update(); statsScreen(); },
     haptics() { save.haptics = !save.haptics; persist(); setNavTickers(); build(); statsScreen(); }
   };
   $('sheet').addEventListener('click', e => {

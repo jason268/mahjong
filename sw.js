@@ -1,6 +1,6 @@
 // Lets the game open with no signal. Always checks for the newest copy first.
 // When the game changes, raise the number here and in index.html together.
-const V = '3';
+const V = '4';
 const CACHE = 'mahjong-v' + V;
 const FILES = ['./', 'index.html', 'style.css?v=' + V, 'engine.js?v=' + V, 'app.js?v=' + V,
   'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];

@@ -3,11 +3,8 @@
 html, body { height: 100%; overflow: hidden; }
 body {
   height: 100dvh; display: flex; flex-direction: column; color: #f4f6fb;
-  font: 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background:
-    radial-gradient(120% 70% at 0% 0%, hsl(var(--hue) 70% 30%), transparent 70%),
-    radial-gradient(110% 70% at 100% 100%, hsl(calc(var(--hue) + 80) 65% 28%), transparent 70%),
-    #10161f;
+  font: 15px/1.35 ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #10161f;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   user-select: none; -webkit-user-select: none; touch-action: manipulation;
 }
@@ -21,7 +18,7 @@ header { padding: 10px 14px 4px; display: flex; justify-content: space-between; 
 #tray { align-self: center; display: flex; gap: 5px; padding: 6px; margin-top: 4px; border-radius: 14px;
   background: #0006; border: 2px solid #ffffff24; transition: border-color .2s; }
 #tray > div { width: 42px; height: 55px; border-radius: 8px; background: #ffffff10; }
-#tray .tile { position: static; width: 100%; height: 100%; cursor: default; animation: land .18s ease-out; }
+#tray .tile { position: relative; width: 100%; height: 100%; cursor: default; animation: land .18s ease-out; }
 #tray .tile.hint { animation: pulse .7s ease-in-out 4 alternate; }
 #tray.warn { border-color: #ff6b5e; }
 @keyframes land { from { transform: scale(1.2); } }
@@ -29,23 +26,99 @@ main { flex: 1; position: relative; min-height: 0; }
 #board { position: absolute; inset: 0; z-index: 0; } /* keeps tile layers underneath pop-up screens */
 
 .tile {
-  position: absolute; border: 0; border-radius: 16% / 12%; cursor: pointer;
-  background: linear-gradient(160deg, #fffdf6, #ece5d3);
+  position: absolute; border: 0; border-radius: var(--radius, 16% / 12%); cursor: pointer;
+  background: var(--grain, none), var(--face, #fbf6e8);
+  background-size: var(--grain-size, auto);
+  /* A very thin side. Height shows as a wider shadow, so each tile stands clear of the one below. */
+  --e: var(--d, 2.500px);
   box-shadow:
-    1px 1px 0 #cfc5ab, 2px 2px 0 #cfc5ab,
-    3px 3px 0 hsl(var(--hue) 55% 42%), 4px 4px 0 hsl(var(--hue) 55% 36%),
-    6px 7px 8px #0007;
+    calc(var(--e) * .5) calc(var(--e) * .7) 0 var(--side1, #ddd1ad),
+    calc(var(--e) * .8) calc(var(--e) * 1.100) 0 var(--side2, #a8986c),
+    0 0 0 .5px #0009,
+    1px 2px calc(4px + var(--z, 0) * 1.500px) calc(1px + var(--z, 0) * .5px) #000b;
   transition: transform .12s, filter .2s, opacity .22s;
 }
 .tile svg { width: 100%; height: 100%; display: block; pointer-events: none; }
-.tile.blocked.dim { filter: brightness(.62) saturate(.7); }
 .tile.hint { animation: pulse .7s ease-in-out 4 alternate; }
 .tile.gone { opacity: 0; transform: scale(1.25); pointer-events: none; }
 .tile.nope { animation: nope .28s; }
 @keyframes pulse { to { outline: 4px solid var(--accent); transform: translateY(-4px); } }
 @keyframes nope { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
-.spark { position: absolute; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; z-index: 999;
+.spark { position: fixed; width: 8px; height: 8px; border-radius: 50%; pointer-events: none; z-index: 40;
   animation: fly .6s ease-out forwards; }
+#tray .tile.incoming { visibility: hidden; }
+.tile.ghost { position: fixed; z-index: 30; pointer-events: none; transition: none; }
+.tile.sheen::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(115deg, transparent 35%, #ffffffd9 50%, transparent 65%) no-repeat;
+  background-size: 300% 100%; animation: sheen .9s ease-in-out both; }
+@keyframes sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.confetti { position: fixed; top: 0; width: 8px; height: 13px; border-radius: 2px; pointer-events: none; z-index: 40; }
+/* Scenery behind the game. */
+#scene { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  }
+#scene .land { position: absolute; left: 0; bottom: 0; width: 100%; height: 30%; }
+.orb { position: absolute; width: 24vmin; height: 24vmin; border-radius: 50%;
+  background: var(--orb); box-shadow: 0 0 60px 24px color-mix(in srgb, var(--orb) 45%, transparent); opacity: .75;
+  animation: breathe 7s ease-in-out infinite alternate; }
+.orb.small { width: 12vmin; height: 12vmin; }
+.orb.crescent { background: none; box-shadow: inset -5vmin 3vmin 0 0 var(--orb); }
+.orb.sun { width: 34vmin; height: 34vmin; box-shadow: 0 0 90px 50px color-mix(in srgb, var(--orb) 40%, transparent); }
+.orb.ringed::after { content: ''; position: absolute; left: -35%; right: -35%; top: 38%; height: 24%;
+  border: 3px solid var(--orb); border-radius: 50%; transform: rotate(-18deg); }
+.aurora { position: absolute; left: -30%; width: 160%; height: 11%; border-radius: 50%; opacity: .35; filter: blur(18px);
+  background: linear-gradient(90deg, transparent, var(--a), transparent); animation: sway 13s ease-in-out infinite alternate; }
+@keyframes breathe { to { transform: scale(1.08); opacity: .9; } }
+@keyframes sway { from { transform: translateX(-12%) rotate(-9deg); } to { transform: translateX(12%) rotate(5deg); } }
+/* Faint repeating pattern, drawn by the game. */
+.pattern { position: absolute; inset: 0; opacity: .09; }
+.bit { position: absolute; width: var(--size); height: var(--size); background: var(--bit); border-radius: 50%;
+  opacity: .7; animation: float 14s linear infinite; }
+.petal { border-radius: 80% 0 80% 0; width: calc(var(--size) * 1.500); animation-name: fall; }
+.leaf { border-radius: 0 90% 0 90%; width: calc(var(--size) * 2); animation-name: fall; }
+.bubble { background: none; border: 1.500px solid var(--bit); width: calc(var(--size) * 1.800); height: calc(var(--size) * 1.800); }
+.firefly { box-shadow: 0 0 10px 3px var(--bit); }
+.snow { opacity: .8; animation-name: fall; }
+.lantern { border-radius: 40%; height: calc(var(--size) * 1.600); box-shadow: 0 0 12px 3px hsl(var(--hue) 100% 70%); }
+.confetto { border-radius: 2px; width: calc(var(--size) * .7); animation-name: fall; }
+.star { --size: 3px; width: 3px; height: 3px; box-shadow: 0 0 6px 1px var(--bit); animation-name: twinkle; }
+@keyframes float { 0% { transform: translate(0, 40px); opacity: 0; } 25% { opacity: .75; } 100% { transform: translate(24px, -140px); opacity: 0; } }
+@keyframes fall { 0% { transform: translate(0, -60px) rotate(0); opacity: 0; } 20% { opacity: .75; } 100% { transform: translate(60px, 180px) rotate(320deg); opacity: 0; } }
+@keyframes twinkle { 50% { opacity: .15; transform: scale(.6); } }
+
+/* Frames drawn around the symbol, different from level to level. */
+[data-frame] .tile::before { content: ''; position: absolute; inset: 6% 7%; pointer-events: none; border-radius: inherit; }
+[data-frame="none"] .tile::before { display: none; }
+[data-frame="line"] .tile::before { border: 1.500px solid var(--side2); opacity: .75; }
+[data-frame="double"] .tile::before { border: 3px double var(--side2); opacity: .8; }
+[data-frame="dashed"] .tile::before { border: 1.500px dashed var(--side2); opacity: .75; }
+[data-frame="inlay"] .tile::before { inset: 3%; border: 2.500px solid var(--side1); box-shadow: inset 0 0 0 1px var(--side2); }
+[data-frame="band"] .tile::before { inset: auto 0 0 0; height: 9%; border-radius: 0 0 40% 40%; background: var(--side1); }
+[data-frame="brackets"] .tile::before { border-radius: 0; background:
+  linear-gradient(var(--side2), var(--side2)) 0 0 / 30% 2px, linear-gradient(var(--side2), var(--side2)) 0 0 / 2px 24%,
+  linear-gradient(var(--side2), var(--side2)) 100% 100% / 30% 2px, linear-gradient(var(--side2), var(--side2)) 100% 100% / 2px 24%,
+  linear-gradient(var(--side2), var(--side2)) 100% 0 / 30% 2px, linear-gradient(var(--side2), var(--side2)) 100% 0 / 2px 24%,
+  linear-gradient(var(--side2), var(--side2)) 0 100% / 30% 2px, linear-gradient(var(--side2), var(--side2)) 0 100% / 2px 24%;
+  background-repeat: no-repeat; }
+.disc { position: absolute; width: 36vmin; height: 36vmin; margin: -18vmin; border-radius: 50%; box-shadow: 0 0 40px #fff6; }
+.blob { position: absolute; width: 80vmin; height: 80vmin; border-radius: 42% 58% 63% 37% / 45% 40% 60% 55%; opacity: .85;
+  animation: morph 12s ease-in-out infinite alternate; }
+@keyframes morph { to { transform: translate(14vmin, -8vmin) rotate(120deg) scale(1.15); } }
+/* Keeps the lettering readable on bright backgrounds. */
+header .title { background: #0009; border-radius: 14px; padding: 2px 12px 4px; }
+.chip { background: #0009; }
+body nav button { background: #000a; } /* beats the plain button style further down */
+
+/* Game lettering. */
+.title span { font-family: var(--title-font, inherit); font-size: 28px; font-weight: 800; letter-spacing: .01em; line-height: 1.1;
+  background: linear-gradient(180deg, #fff 35%, hsl(var(--hue) 100% 78%)); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 #0007); }
+.title small { font-weight: 600; opacity: .9; }
+.chip { border: 1px solid #ffffff2e; }
+.chip b { font-size: 18px; font-weight: 800; }
+nav button { border-color: #ffffff33; font-weight: 700; }
+nav svg { stroke: hsl(var(--hue) 100% 78%); }
+.panel h2 { font-weight: 800; font-size: 26px; }
+
 @keyframes fly { to { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
 
 nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 8px 14px 10px; }
@@ -93,4 +166,4 @@ button:disabled ~ .ticker { pointer-events: none; }
 
 /* Short phones: keep the board as tall as possible. */
 @media (max-height: 700px) { .title small, .chip span { display: none; } nav button { min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

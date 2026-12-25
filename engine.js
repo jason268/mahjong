@@ -40,9 +40,9 @@
 
   // How many tiles a level has: ramps up, then breathes (easier and harder levels alternate).
   function tileCount(level) {
-    if (level <= 16) return 36 + (level - 1) * 4;
-    const wave = [96, 108, 84, 116, 100, 128, 76, 112, 120, 92, 144];
-    return wave[(level - 17) % wave.length];
+    if (level <= 11) return 48 + (level - 1) * 6;
+    const wave = [116, 128, 104, 136, 120, 144, 100, 132, 140, 112, 152];
+    return wave[(level - 12) % wave.length];
   }
 
   const key = (x, y, z) => x + ',' + y + ',' + z;
@@ -50,7 +50,7 @@
   function makeShape(r, count) {
     const width = MAX_W;
     const mirror = x => 2 * (width - 1) - x;
-    const baseTarget = Math.min(MAX_W * MAX_H - 8, Math.round(count * (0.52 + r() * 0.2)));
+    const baseTarget = Math.min(MAX_W * MAX_H - 8, Math.round(count * (0.34 + r() * 0.12)));
 
     // Ground layer: left-right mirrored rows of varying width, some with a gap in the middle.
     const rows = Math.max(5, Math.min(MAX_H, Math.round(baseTarget / 5.5) + int(r, 0, 2)));
@@ -168,6 +168,41 @@
     return null;
   }
 
+  // The level deal. It plays the game backwards one tap at a time, letting some
+  // tiles wait in the tray, so partners are often buried and not both on show.
+  // The same taps, in order, clear the board with at most "hold" tiles waiting.
+  function dealTaps(r, tiles, pairs, hold, bury) {
+    const alive = new Set(tiles.map((_, i) => i));
+    const spare = shuffle(r, pairs.slice()), held = [], faces = {}, solution = [], since = new Map();
+    while (alive.size) {
+      const free = freeIndexes(tiles, alive);
+      let total = free.reduce((s, i) => s + 1 + tiles[i].z * 3, 0) * r(), n = 0;
+      while (n < free.length - 1 && (total -= 1 + tiles[free[n]].z * 3) > 0) n++;
+      let i = free[n];
+      for (const f of free) if (!since.has(f)) since.set(f, solution.length); // when it opened up
+      // A new face must differ from those waiting, or it would match them instead.
+      const next = spare.findIndex(p => !held.some(f => matchKey(f) === matchKey(p[0])));
+      const canOpen = next >= 0 && held.length < hold && alive.size - held.length >= 2;
+      if (canOpen && (!held.length || r() < 0.8)) {
+        const [first, second] = spare.splice(next, 1)[0];
+        faces[i] = first;
+        held.push(second);
+      } else {
+        // Bury partners: often use the tile that has only just been uncovered.
+        if (r() < bury) i = free.reduce((a, b) => since.get(b) > since.get(a) ? b : a);
+        // Oldest first more often than not, which keeps partners far apart.
+        faces[i] = held.splice(r() < 0.6 ? 0 : Math.floor(r() * held.length), 1)[0];
+      }
+      alive.delete(i);
+      solution.push(i);
+    }
+    return { faces, solution };
+  }
+
+  // How many tiles the deal may leave waiting. The tray has 4 spaces.
+  const holdFor = level => level <= 1 ? 1 : level <= 3 ? 2 : 3;
+  const buryFor = level => Math.min(0.65, 0.25 + level * 0.03);
+
   // Faces: d=dots b=bamboo c=characters (1-9), w=winds, g=dragons, f=flowers, s=seasons.
   const matchKey = face => (face[0] === 'f' || face[0] === 's') ? face[0] : face;
 
@@ -180,8 +215,8 @@
     const pool = [];
     const fl = shuffle(r, ['f1', 'f2', 'f3', 'f4']), se = shuffle(r, ['s1', 's2', 's3', 's4']);
     const bonus = [[fl[0], fl[1]], [fl[2], fl[3]], [se[0], se[1]], [se[2], se[3]]];
-    // Early levels use fewer different faces, which makes them gentler.
-    const variety = Math.min(kinds.length, level <= 3 ? Math.ceil(pairCount / 2) + 3 : pairCount);
+    // As many different faces as possible: fewer twins means fewer easy matches.
+    const variety = Math.min(kinds.length, pairCount);
     for (let round = 0; pool.length < pairCount && round < 2; round++) {
       for (let i = 0; i < variety && pool.length < pairCount; i++) pool.push([kinds[i], kinds[i]]);
       if (round === 0 && level > 2) for (const b of bonus) if (pool.length < pairCount) pool.push(b);
@@ -202,10 +237,9 @@
       const print = shapeHash(shape);
       if (seen && seen.has(print)) continue;
       shape.sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x);
-      const dealt = deal(r, shape, shape.map((_, i) => i), pairPool(r, level, count / 2), 40);
-      if (!dealt) continue;
+      const dealt = dealTaps(r, shape, pairPool(r, level, count / 2), holdFor(level), buryFor(level));
       return {
-        level, shapeHash: print, solution: dealt.order,
+        level, shapeHash: print, solution: dealt.solution,
         tiles: shape.map((t, i) => ({ x: t.x, y: t.y, z: t.z, f: dealt.faces[i] }))
       };
     }
@@ -257,6 +291,76 @@
     return out;
   }
 
-  const api = { makeLevel, reshuffle, freeIndexes, availablePairs, matchKey, tileCount, shapeHash, hash, MAX_W, MAX_H };
+  // ---------- Themes ----------
+  // A theme is only a short list of choices; the screen code draws it. Nothing is downloaded.
+  const PATTERNS = ['waves', 'rings', 'hexes', 'diamonds', 'dots', 'zigzag', 'arches', 'crosses'];
+  const LANDS = ['peaks', 'hills', 'dunes', 'skyline', 'pines', 'sea', 'mesas'];
+  const ORBS = ['moon', 'crescent', 'sun', 'ringed', 'twins', 'aurora'];
+  const BITS = ['firefly', 'bubble', 'petal', 'leaf', 'star', 'snow', 'lantern', 'confetto'];
+  // Background layouts that look nothing like each other.
+  const STYLES = ['scenic', 'felt', 'sunburst', 'stripes', 'blobs', 'circles', 'tartan', 'spotlight'];
+  // Tile looks. The symbols never change; only the tile around them does.
+  const FACES = ['ivory', 'porcelain', 'mint', 'blush', 'butter', 'lilac', 'ice'];
+  const EDGES = ['bone', 'jade', 'lacquer', 'gold', 'cobalt', 'bamboo', 'plum', 'teal', 'onyx'];
+  const CORNERS = ['soft', 'square', 'round', 'leaf'];
+  const FRAMES = ['none', 'line', 'double', 'brackets', 'dashed', 'inlay', 'band'];
+  const GRAINS = ['plain', 'linen', 'marble', 'wood', 'speckle'];
+  const FONTS = ['rounded', 'serif', 'futura', 'copperplate', 'typewriter', 'didot'];
+  const NOUNS = {
+    peaks: ['Peaks', 'Summit', 'Ridge', 'Range', 'Crags', 'Pass'],
+    hills: ['Hills', 'Meadow', 'Downs', 'Valley', 'Orchard', 'Fields'],
+    dunes: ['Dunes', 'Desert', 'Sands', 'Mirage', 'Oasis', 'Drift'],
+    skyline: ['City', 'Harbor', 'Rooftops', 'Avenue', 'District', 'Lights'],
+    pines: ['Forest', 'Pines', 'Grove', 'Woods', 'Hollow', 'Timberline'],
+    sea: ['Tide', 'Lagoon', 'Bay', 'Reef', 'Cove', 'Shore'],
+    mesas: ['Mesa', 'Canyon', 'Plateau', 'Bluffs', 'Gorge', 'Outpost']
+  };
+  // Twelve color families, 30 degrees each, starting at red.
+  const TINTS = [
+    ['Crimson', 'Ruby', 'Scarlet', 'Garnet'], ['Copper', 'Ember', 'Rust', 'Tangerine'], ['Amber', 'Golden', 'Honey', 'Saffron'],
+    ['Citron', 'Olive', 'Lime', 'Chartreuse'], ['Fern', 'Clover', 'Moss', 'Jade'], ['Emerald', 'Mint', 'Malachite', 'Spruce'],
+    ['Teal', 'Aqua', 'Turquoise', 'Lagoon'], ['Azure', 'Cerulean', 'Glacier', 'Sky'], ['Sapphire', 'Cobalt', 'Indigo', 'Midnight'],
+    ['Violet', 'Iris', 'Amethyst', 'Twilight'], ['Orchid', 'Plum', 'Mulberry', 'Magenta'], ['Rose', 'Coral', 'Blush', 'Peony']
+  ];
+
+  // seen = Set of theme fingerprints and names already used on this phone.
+  function makeTheme(salt, level, seen) {
+    // Neighbouring levels jump far around the color wheel, and never share pattern or scenery.
+    const start = rng(salt + ':themes');
+    const turn = (size, step, offset) => (level * step + offset) % size;
+    const offsets = [int(start, 0, 359)].concat([1, 2, 3, 4, 5, 6, 7].map(() => int(start, 0, 2519)));
+    for (let variant = 0; ; variant++) {
+      const r = rng(salt + ':theme:' + level + ':' + variant);
+      const pick = list => list[Math.floor(r() * list.length)];
+      const hue = Math.round(offsets[0] + level * 137.5 + int(r, -20, 20)) % 360;
+      const theme = {
+        hue,
+        shift: pick([-1, 1]) * int(r, 30, 150), // second color of the sky
+        light: int(r, 0, 14),
+        pattern: PATTERNS[turn(PATTERNS.length, 3, offsets[1])],
+        land: LANDS[turn(LANDS.length, 2, offsets[2])],
+        orb: pick(ORBS), bits: pick(BITS),
+        style: STYLES[turn(STYLES.length, 3, offsets[3])],
+        face: FACES[turn(FACES.length, 2, offsets[4])],
+        edge: EDGES[turn(EDGES.length, 4, offsets[5])],
+        corner: CORNERS[turn(CORNERS.length, 1, offsets[6])],
+        frame: FRAMES[turn(FRAMES.length, 3, offsets[7])],
+        grain: pick(GRAINS), font: pick(FONTS),
+        orbX: int(r, 8, 68), orbY: int(r, 14, 24),
+        seed: int(r, 1, 1e9)
+      };
+      theme.key = [theme.hue, theme.shift, theme.light, theme.pattern, theme.land, theme.orb, theme.bits,
+        theme.style, theme.face, theme.edge, theme.corner, theme.frame, theme.grain, theme.font].join('.');
+      if (seen && seen.has(theme.key)) continue;
+      const name = pick(TINTS[Math.floor(((hue + theme.shift / 2 + 360) % 360) / 30)]) + ' ' + pick(NOUNS[theme.land]);
+      if (seen && seen.has(name) && variant < 40) continue;
+      theme.name = name;
+      // Once the plain names run out, they get a number.
+      for (let n = 2; seen && seen.has(theme.name); n++) theme.name = name + ' ' + n;
+      return theme;
+    }
+  }
+
+  const api = { rng, makeTheme, makeLevel, reshuffle, freeIndexes, availablePairs, matchKey, tileCount, shapeHash, hash, MAX_W, MAX_H };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(this);
