@@ -62,16 +62,28 @@ for (let level = 1; level <= 600; level++) {
   assert.strictEqual(alive.size + held.length, 0, 'not cleared ' + level);
   shuffles++;
 }
-// Themes: never the same recipe or name twice, and neighbours always look different.
+// Tile looks: never the same twice, and neighbours always differ.
 const used = new Set();
 let before = null;
 for (let level = 1; level <= N * 3; level++) {
   const t = E.makeTheme('test', level, used);
-  assert(!used.has(t.key) && !used.has(t.name), 'repeated theme at ' + level);
-  used.add(t.key).add(t.name);
-  if (before) assert(['pattern', 'land', 'style', 'face', 'edge', 'corner', 'frame'].every(k => before[k] !== t[k]), 'neighbours alike ' + level);
+  assert(!used.has(t.key), 'repeated theme at ' + level);
+  used.add(t.key);
+  if (before) assert(['face', 'edge', 'corner', 'frame'].every(k => before[k] !== t[k]), 'neighbours alike ' + level);
   before = t;
 }
-console.log(`OK: ${N * 3} themes, no recipe or name repeated.`);
+// Places: every level has its own name, and every drawing is well formed.
+const Scenes = require('./scenes.js');
+const names = new Set();
+for (let level = 1; level <= N; level++) {
+  const view = Scenes.pick('test', level, E.rng);
+  assert(!names.has(view.name), 'repeated place at ' + level);
+  names.add(view.name);
+}
+for (const place of Scenes.PLACES) {
+  const art = Scenes.draw(place, '', E.rng('x' + place[0]));
+  assert(!/NaN|undefined|\[object/.test(art), 'bad drawing: ' + place[0]);
+}
+console.log(`OK: ${Scenes.PLACES.length} places draw cleanly; ${N} level names all different.`);
 console.log(`OK: ${shuffles} shuffles with a part-filled tray were all solvable.`);
 console.log(`OK: ${N} levels, all solvable, all shapes and deals different. Slowest build ${worst} ms.`);

@@ -297,8 +297,6 @@
   const LANDS = ['peaks', 'hills', 'dunes', 'skyline', 'pines', 'sea', 'mesas'];
   const ORBS = ['moon', 'crescent', 'sun', 'ringed', 'twins', 'aurora'];
   const BITS = ['firefly', 'bubble', 'petal', 'leaf', 'star', 'snow', 'lantern', 'confetto'];
-  // Background layouts that look nothing like each other.
-  const STYLES = ['scenic', 'felt', 'sunburst', 'stripes', 'blobs', 'circles', 'tartan', 'spotlight'];
   // Tile looks. The symbols never change; only the tile around them does.
   const FACES = ['ivory', 'porcelain', 'mint', 'blush', 'butter', 'lilac', 'ice'];
   const EDGES = ['bone', 'jade', 'lacquer', 'gold', 'cobalt', 'bamboo', 'plum', 'teal', 'onyx'];
@@ -306,58 +304,21 @@
   const FRAMES = ['none', 'line', 'double', 'brackets', 'dashed', 'inlay', 'band'];
   const GRAINS = ['plain', 'linen', 'marble', 'wood', 'speckle'];
   const FONTS = ['rounded', 'serif', 'futura', 'copperplate', 'typewriter', 'didot'];
-  const NOUNS = {
-    peaks: ['Peaks', 'Summit', 'Ridge', 'Range', 'Crags', 'Pass'],
-    hills: ['Hills', 'Meadow', 'Downs', 'Valley', 'Orchard', 'Fields'],
-    dunes: ['Dunes', 'Desert', 'Sands', 'Mirage', 'Oasis', 'Drift'],
-    skyline: ['City', 'Harbor', 'Rooftops', 'Avenue', 'District', 'Lights'],
-    pines: ['Forest', 'Pines', 'Grove', 'Woods', 'Hollow', 'Timberline'],
-    sea: ['Tide', 'Lagoon', 'Bay', 'Reef', 'Cove', 'Shore'],
-    mesas: ['Mesa', 'Canyon', 'Plateau', 'Bluffs', 'Gorge', 'Outpost']
-  };
-  // Twelve color families, 30 degrees each, starting at red.
-  const TINTS = [
-    ['Crimson', 'Ruby', 'Scarlet', 'Garnet'], ['Copper', 'Ember', 'Rust', 'Tangerine'], ['Amber', 'Golden', 'Honey', 'Saffron'],
-    ['Citron', 'Olive', 'Lime', 'Chartreuse'], ['Fern', 'Clover', 'Moss', 'Jade'], ['Emerald', 'Mint', 'Malachite', 'Spruce'],
-    ['Teal', 'Aqua', 'Turquoise', 'Lagoon'], ['Azure', 'Cerulean', 'Glacier', 'Sky'], ['Sapphire', 'Cobalt', 'Indigo', 'Midnight'],
-    ['Violet', 'Iris', 'Amethyst', 'Twilight'], ['Orchid', 'Plum', 'Mulberry', 'Magenta'], ['Rose', 'Coral', 'Blush', 'Peony']
-  ];
-
-  // seen = Set of theme fingerprints and names already used on this phone.
+  // seen = Set of theme fingerprints already used on this phone.
   function makeTheme(salt, level, seen) {
-    // Neighbouring levels jump far around the color wheel, and never share pattern or scenery.
+    // Neighbouring levels never share a face color, side color, corner or frame.
     const start = rng(salt + ':themes');
-    const turn = (size, step, offset) => (level * step + offset) % size;
-    const offsets = [int(start, 0, 359)].concat([1, 2, 3, 4, 5, 6, 7].map(() => int(start, 0, 2519)));
+    const offsets = [1, 2, 3, 4].map(() => int(start, 0, 2519));
+    const turn = (list, step, k) => list[(level * step + offsets[k]) % list.length];
     for (let variant = 0; ; variant++) {
       const r = rng(salt + ':theme:' + level + ':' + variant);
       const pick = list => list[Math.floor(r() * list.length)];
-      const hue = Math.round(offsets[0] + level * 137.5 + int(r, -20, 20)) % 360;
       const theme = {
-        hue,
-        shift: pick([-1, 1]) * int(r, 30, 150), // second color of the sky
-        light: int(r, 0, 14),
-        pattern: PATTERNS[turn(PATTERNS.length, 3, offsets[1])],
-        land: LANDS[turn(LANDS.length, 2, offsets[2])],
-        orb: pick(ORBS), bits: pick(BITS),
-        style: STYLES[turn(STYLES.length, 3, offsets[3])],
-        face: FACES[turn(FACES.length, 2, offsets[4])],
-        edge: EDGES[turn(EDGES.length, 4, offsets[5])],
-        corner: CORNERS[turn(CORNERS.length, 1, offsets[6])],
-        frame: FRAMES[turn(FRAMES.length, 3, offsets[7])],
-        grain: pick(GRAINS), font: pick(FONTS),
-        orbX: int(r, 8, 68), orbY: int(r, 14, 24),
-        seed: int(r, 1, 1e9)
+        face: turn(FACES, 2, 0), edge: turn(EDGES, 4, 1), corner: turn(CORNERS, 1, 2), frame: turn(FRAMES, 3, 3),
+        grain: pick(GRAINS), font: pick(FONTS), seed: int(r, 1, 1e9)
       };
-      theme.key = [theme.hue, theme.shift, theme.light, theme.pattern, theme.land, theme.orb, theme.bits,
-        theme.style, theme.face, theme.edge, theme.corner, theme.frame, theme.grain, theme.font].join('.');
-      if (seen && seen.has(theme.key)) continue;
-      const name = pick(TINTS[Math.floor(((hue + theme.shift / 2 + 360) % 360) / 30)]) + ' ' + pick(NOUNS[theme.land]);
-      if (seen && seen.has(name) && variant < 40) continue;
-      theme.name = name;
-      // Once the plain names run out, they get a number.
-      for (let n = 2; seen && seen.has(theme.name); n++) theme.name = name + ' ' + n;
-      return theme;
+      theme.key = [theme.face, theme.edge, theme.corner, theme.frame, theme.grain, theme.font, theme.seed].join('.');
+      if (!seen || !seen.has(theme.key)) return theme;
     }
   }
 

@@ -122,43 +122,6 @@
 
   // ---------- Scenery ----------
   // Every level gets its own theme, drawn here from shapes. No picture files.
-  const n1 = v => Math.round(v * 10) / 10;
-
-  // Faint background pattern: [width, height, drawing]
-  const TILES = {
-    waves: [56, 28, '<circle cx="0" cy="28" r="27"/><circle cx="0" cy="28" r="17"/><circle cx="56" cy="28" r="27"/><circle cx="56" cy="28" r="17"/><circle cx="28" cy="14" r="13"/>'],
-    rings: [48, 48, '<circle cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="8"/>'],
-    hexes: [42, 72, '<path d="M21 0 42 12V36L21 48 0 36V12zM21 48v24"/>'],
-    diamonds: [36, 52, '<path d="M18 2 34 26 18 50 2 26zM18 16l7 10-7 10-7-10z"/>'],
-    dots: [30, 30, '<circle cx="8" cy="8" r="3"/><circle cx="23" cy="23" r="1.500"/>'],
-    zigzag: [40, 24, '<path d="M0 18 10 6 20 18 30 6 40 18"/>'],
-    arches: [44, 44, '<path d="M2 44V24a20 20 0 0 1 40 0v20M12 44V26a10 10 0 0 1 20 0v18"/>'],
-    crosses: [40, 40, '<path d="M14 20h12M20 14v12M0 0l5 5M40 0l-5 5M0 40l5-5M40 40l-5-5"/>']
-  };
-
-  // One layer of scenery across a 400 by 160 strip.
-  function land(kind, r, base, height) {
-    let d = `M0 160V${base}`, x = 0;
-    const up = () => n1(base - height * (0.3 + r() * 0.7));
-    while (x < 400) {
-      if (kind === 'peaks') { const w = 50 + r() * 70; d += `L${n1(x + w / 2)} ${up()}L${n1(x + w)} ${n1(base - r() * 14)}`; x += w; }
-      else if (kind === 'hills') { const w = 90 + r() * 90; d += `Q${n1(x + w / 2)} ${n1(base - height * (0.5 + r()))} ${n1(x + w)} ${base}`; x += w; }
-      else if (kind === 'dunes') { const w = 140 + r() * 100, top = up(); d += `Q${n1(x + w * .55)} ${top} ${n1(x + w * .7)} ${top}Q${n1(x + w * .75)} ${base} ${n1(x + w)} ${base}`; x += w; }
-      else if (kind === 'skyline') { const w = 18 + r() * 30, top = up(); d += `V${top}H${n1(x + w * .4)}v${-n1(r() * 10)}h${n1(w * .2)}V${top}H${n1(x + w)}V${base}`; x += w; }
-      else if (kind === 'pines') { const w = 16 + r() * 20, top = up(), h = base - top; d += `L${n1(x + w * .3)} ${n1(base - h * .5)}h${-n1(w * .1)}L${n1(x + w / 2)} ${top}L${n1(x + w * .8)} ${n1(base - h * .5)}h${-n1(w * .1)}L${n1(x + w)} ${base}`; x += w; }
-      else if (kind === 'sea') { const w = 36 + r() * 24; d += `q${n1(w * .5)} ${-n1(8 + r() * height * .25)} ${n1(w)} 0`; x += w; }
-      else { const w = 60 + r() * 80, top = up(); d += `L${n1(x + w * .15)} ${top}H${n1(x + w * .7)}L${n1(x + w * .85)} ${base}H${n1(x + w)}`; x += w; }
-    }
-    return d + `V160z`;
-  }
-
-  function skyObject(t, glow) {
-    const at = `left:${t.orbX}%;top:${t.orbY}%`;
-    if (t.orb === 'aurora') return [0, 1, 2].map(k => `<div class="aurora" style="top:${t.orbY - 6 + k * 7}%;animation-delay:-${k * 4}s;--a:hsl(${(t.hue + 60 + k * 45) % 360} 90% 65%)"></div>`).join('');
-    if (t.orb === 'twins') return `<div class="orb" style="${at};--orb:${glow}"></div><div class="orb small" style="left:${(t.orbX + 26) % 80}%;top:${t.orbY + 7}%;--orb:${glow}"></div>`;
-    return `<div class="orb ${t.orb}" style="${at};--orb:${glow}"></div>`;
-  }
-
   const FACE = { ivory: '#fbf6e8', porcelain: '#ffffff', mint: '#e2f6e6', blush: '#ffeae8', butter: '#fff2bd', lilac: '#eee6ff', ice: '#e0f2ff' };
   const EDGE = { bone: ['#e3d8b9', '#a8986c'], jade: ['#3fae7c', '#17674a'], lacquer: ['#d8434f', '#8c1c2b'], gold: ['#f0c24a', '#a87812'],
     cobalt: ['#4a7be0', '#22448f'], bamboo: ['#d9a15b', '#8a5a24'], plum: ['#a75cc0', '#642c7c'], teal: ['#34b9c4', '#12707a'], onyx: ['#4a4f5c', '#14161c'] };
@@ -187,63 +150,20 @@
     root.dataset.frame = t.frame;
   }
 
+  // Tiles take their look from the level's theme; the background is a real place.
   function setScene(t) {
     styleTiles(t);
-    const root = document.documentElement.style, second = (t.hue + t.shift + 360) % 360;
-    const mid = (t.hue + t.shift / 2 + 360) % 360, third = (t.hue + 180) % 360;
-    root.setProperty('--hue', t.hue);
-    const glow = `hsl(${second} 100% 88%)`;
-    root.setProperty('--bit', glow);
-    const r = E.rng('scene' + t.seed);
-    const hsl = (h, s, l, a) => `hsl(${Math.round((h + 360) % 360)} ${s}% ${l}% / ${a === undefined ? 1 : a})`;
-
-    // Each style paints the whole background in its own way.
-    let paint, extra = '', patternOpacity = 0, patternScale = 1;
-    if (t.style === 'scenic') {
-      paint = `linear-gradient(180deg, ${hsl(t.hue, 65, 10 + t.light / 2)}, ${hsl(mid, 62, 30 + t.light)} 50%, ${hsl(second, 85, 58 + t.light / 2)})`;
-      extra = skyObject(t, glow) + `<svg class="land" viewBox="0 0 400 160" preserveAspectRatio="none">
-        <path fill="${hsl(second, 50, 30)}" d="${land(t.land, r, 100, 75)}"/><path fill="${hsl(t.hue, 60, 13)}" d="${land(t.land, r, 135, 55)}"/></svg>`;
-    } else if (t.style === 'felt') { // one rich color with a big bold pattern
-      paint = `radial-gradient(circle at 50% 40%, ${hsl(mid, 80, 38)}, ${hsl(mid, 85, 16)})`;
-      patternOpacity = .22; patternScale = 2;
-    } else if (t.style === 'sunburst') {
-      paint = `repeating-conic-gradient(from ${t.seed % 30}deg at ${20 + t.orbX}% ${t.orbY + 8}%, ${hsl(t.hue, 75, 46)} 0 9deg, ${hsl(t.hue, 75, 34)} 9deg 18deg)`;
-      extra = `<div class="disc" style="left:${20 + t.orbX}%;top:${t.orbY + 8}%;background:${hsl(second, 95, 70)}"></div>`;
-    } else if (t.style === 'stripes') {
-      const angle = 25 + t.seed % 130, w = 34 + t.seed % 40;
-      paint = `repeating-linear-gradient(${angle}deg, ${hsl(t.hue, 70, 28)} 0 ${w}px, ${hsl(mid, 72, 40)} ${w}px ${w * 2}px, ${hsl(second, 78, 52)} ${w * 2}px ${w * 2 + 10}px, ${hsl(mid, 72, 40)} ${w * 2 + 10}px ${w * 3}px)`;
-    } else if (t.style === 'blobs') { // bright splashes of color
-      paint = `${hsl(t.hue, 75, 34)}`;
-      extra = [second, third, mid, second + 60, t.hue - 50].map((h, k) =>
-        `<div class="blob" style="left:${Math.floor(r() * 90) - 25}%;top:${k * 21 - 10}%;background:${hsl(h, 90, 60)};animation-delay:-${k * 3}s"></div>`).join('');
-    } else if (t.style === 'circles') { // huge rings
-      paint = `repeating-radial-gradient(circle at ${t.orbX}% ${20 + t.orbY * 2}%, ${hsl(t.hue, 68, 24)} 0 38px, ${hsl(second, 70, 46)} 38px 52px, ${hsl(mid, 65, 34)} 52px 76px)`;
-    } else if (t.style === 'tartan') {
-      const w = 48 + t.seed % 36;
-      paint = `repeating-linear-gradient(0deg, transparent 0 ${w}px, ${hsl(second, 85, 60, .45)} ${w}px ${w * 1.5}px, transparent ${w * 1.5}px ${w * 2}px, #0005 ${w * 2}px ${w * 2 + 6}px),
-        repeating-linear-gradient(90deg, transparent 0 ${w}px, ${hsl(third, 80, 55, .45)} ${w}px ${w * 1.5}px, transparent ${w * 1.5}px ${w * 2}px, #0005 ${w * 2}px ${w * 2 + 6}px), ${hsl(t.hue, 60, 26)}`;
-    } else { // spotlight: near black with one vivid glow and a neon pattern
-      paint = `radial-gradient(ellipse 80% 45% at 50% 52%, ${hsl(t.hue, 95, 42)}, ${hsl(second, 80, 12)} 70%, #05060a)`;
-      patternOpacity = .16; patternScale = 1.4;
-    }
-
-    const [w, h, shapes] = TILES[t.pattern];
-    const tile = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" fill="none" stroke="white" stroke-width="1.500">${shapes}</svg>`;
-    const pattern = patternOpacity ? `<div class="pattern" style="opacity:${patternOpacity};background-image:url('data:image/svg+xml,${encodeURIComponent(tile).replace(/'/g, '%27')}');background-size:${w * patternScale}px ${h * patternScale}px"></div>` : '';
-    let bits = '';
-    for (let k = 0; k < 18; k++) {
-      bits += `<i class="bit ${t.bits}" style="left:${Math.floor(r() * 100)}%;top:${Math.floor(r() * 100)}%;animation-delay:-${n1(r() * 14)}s;animation-duration:${11 + k % 7}s;--size:${5 + Math.floor(r() * 7)}px"></i>`;
-    }
-    const scene = $('scene');
-    scene.style.background = paint;
-    scene.innerHTML = pattern + extra + bits;
+    const view = window.Scenes.pick(save.salt, save.level, E.rng);
+    document.documentElement.style.setProperty('--hue', view.hue);
+    $('scene').innerHTML = window.Scenes.draw(view.place, view.tint, E.rng('scene' + t.seed));
+    return view.name;
   }
 
   // The theme is picked once per level and remembered, so it never comes round again.
   function themeFor(boardNow) {
-    if (!boardNow.theme || !boardNow.theme.style) { // older themes had no tile style
+    if (!boardNow.theme || !boardNow.theme.face) { // older themes had no tile style
       boardNow.theme = E.makeTheme(save.salt, save.level, new Set(save.themes));
-      save.themes.push(boardNow.theme.key, boardNow.theme.name);
+      save.themes.push(boardNow.theme.key);
       persist();
     }
     return boardNow.theme;
@@ -276,9 +196,9 @@
     const off = new Set(board.gone.concat(board.tray)); // cleared, or waiting in the tray
     alive = new Set(board.tiles.map((_, i) => i).filter(i => !off.has(i)));
     const theme = themeFor(board);
-    setScene(theme);
+    const placeName = setScene(theme);
     $('levelName').textContent = 'Level ' + save.level;
-    $('sub').textContent = theme.name;
+    $('sub').textContent = placeName;
     build();
     dealIn();
     if (trayFull()) failed();
