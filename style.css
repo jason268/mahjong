@@ -80,6 +80,11 @@ th { opacity: .6; font-weight: 500; }
 .actions { display: grid; gap: 8px; margin-top: 18px; }
 .actions .primary { background: var(--accent); color: #07121a; font-weight: 700; border: 0; }
 
+/* Invisible iOS switch over a tap target (for haptics). Keep its native look: removing it stops the tick. */
+.wrap { position: relative; display: grid; }
+.ticker { position: absolute; top: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: manipulation; }
+button:disabled ~ .ticker { pointer-events: none; }
+
 /* Short phones: keep the board as tall as possible. */
 @media (max-height: 700px) { .title small, .chip span { display: none; } nav button { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

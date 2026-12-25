@@ -10,7 +10,7 @@
     const bytes = crypto.getRandomValues(new Uint32Array(2));
     return {
       salt: bytes[0].toString(36) + bytes[1].toString(36), // makes this phone's levels its own
-      level: 1, seen: [], board: null, history: [], days: [], dim: true,
+      level: 1, seen: [], board: null, history: [], days: [], dim: true, haptics: true,
       totals: { cleared: 0, time: 0, pairs: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0,
         perfect: 0, streak: 0, bestStreak: 0, stars: 0, fastest: null }
     };
@@ -89,6 +89,34 @@
     return `<svg viewBox="0 0 30 40">${out}${tag ? `<text x="3" y="7" font-size="6.500" font-weight="700" fill="#6d6a60">${tag}</text>` : ''}</svg>`;
   }
 
+  // ---------- Haptics ----------
+  // iPhone web pages cannot start a vibration from code. The one thing that still
+  // ticks is a real finger tap on a native iOS switch, so an invisible switch is
+  // laid over each thing you tap. Only Safari on iOS has this kind of switch.
+  const canTick = 'switch' in HTMLInputElement.prototype;
+  function addTicker(host) {
+    if (!canTick || !save.haptics) return;
+    const s = document.createElement('input');
+    s.type = 'checkbox';
+    s.setAttribute('switch', '');
+    s.className = 'ticker';
+    s.tabIndex = -1;
+    s.setAttribute('aria-hidden', 'true');
+    host.appendChild(s);
+  }
+  // The bottom buttons get a wrapper, so the switch can sit on top of the button.
+  const navWraps = [...document.querySelectorAll('nav button')].map(button => {
+    const wrap = document.createElement('span');
+    wrap.className = 'wrap';
+    button.replaceWith(wrap);
+    wrap.appendChild(button);
+    wrap.addEventListener('click', e => { if (e.target.classList.contains('ticker')) button.click(); });
+    return wrap;
+  });
+  function setNavTickers() {
+    navWraps.forEach(w => { w.querySelector('.ticker')?.remove(); addTicker(w); });
+  }
+
   // ---------- Game ----------
   let board, alive, selected = null, els = [], sheetOpen = false;
 
@@ -117,11 +145,15 @@
     const host = $('board');
     host.textContent = '';
     els = board.tiles.map((t, i) => {
-      const b = document.createElement('button');
+      const b = document.createElement('div'); // a div, because a switch cannot sit inside a button
+      b.setAttribute('role', 'button');
+      b.tabIndex = 0;
       b.className = 'tile' + (alive.has(i) ? '' : ' gone');
       b.innerHTML = art(t.f);
       b.setAttribute('aria-label', describe(t.f));
+      addTicker(b);
       b.addEventListener('click', () => tap(i));
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tap(i); } });
       host.appendChild(b);
       return b;
     });
@@ -321,6 +353,7 @@
         ? `<button class="btn primary" data-do="next">Play level ${save.level}</button>`
         : `<button class="btn primary" data-do="close">Back to the game</button>
         <button class="btn" data-do="dim">${save.dim ? 'Stop dimming' : 'Dim'} blocked tiles</button>
+        ${canTick ? `<button class="btn" data-do="haptics">Turn haptics ${save.haptics ? 'off' : 'on'}</button>` : ''}
         <button class="btn" data-do="restart">Restart this level</button>`}
       </div>`, !afterWin);
   }
@@ -340,6 +373,7 @@
     stats() { statsScreen(true); },
     restart,
     dim() { save.dim = !save.dim; persist(); update(); statsScreen(); },
+    haptics() { save.haptics = !save.haptics; persist(); setNavTickers(); build(); statsScreen(); },
     stuckShuffle() { close(); shuffleBoard(); },
     stuckUndo() { close(); undo(); }
   };
@@ -376,6 +410,7 @@
   $('menu').onclick = () => statsScreen(false);
   new ResizeObserver(layout).observe($('area'));
 
+  setNavTickers();
   loadLevel();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
