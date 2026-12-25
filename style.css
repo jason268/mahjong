@@ -18,6 +18,13 @@ header { padding: 10px 14px 4px; display: flex; justify-content: space-between; 
 .chip { background: #ffffff14; border-radius: 12px; padding: 4px 9px; text-align: center; min-width: 52px; }
 .chip b { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
 .chip span { font-size: 10px; opacity: .65; white-space: nowrap; }
+#tray { align-self: center; display: flex; gap: 5px; padding: 6px; margin-top: 4px; border-radius: 14px;
+  background: #0006; border: 2px solid #ffffff24; transition: border-color .2s; }
+#tray > div { width: 42px; height: 55px; border-radius: 8px; background: #ffffff10; }
+#tray .tile { position: static; width: 100%; height: 100%; cursor: default; animation: land .18s ease-out; }
+#tray .tile.hint { animation: pulse .7s ease-in-out 4 alternate; }
+#tray.warn { border-color: #ff6b5e; }
+@keyframes land { from { transform: scale(1.2); } }
 main { flex: 1; position: relative; min-height: 0; }
 #board { position: absolute; inset: 0; z-index: 0; } /* keeps tile layers underneath pop-up screens */
 
@@ -32,7 +39,6 @@ main { flex: 1; position: relative; min-height: 0; }
 }
 .tile svg { width: 100%; height: 100%; display: block; pointer-events: none; }
 .tile.blocked.dim { filter: brightness(.62) saturate(.7); }
-.tile.selected { transform: translateY(-4px); background: linear-gradient(160deg, #fff8c9, #ffd96a); outline: 3px solid #ffb300; }
 .tile.hint { animation: pulse .7s ease-in-out 4 alternate; }
 .tile.gone { opacity: 0; transform: scale(1.25); pointer-events: none; }
 .tile.nope { animation: nope .28s; }

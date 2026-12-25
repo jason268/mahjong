@@ -212,18 +212,40 @@
     throw new Error('Could not build level ' + level);
   }
 
-  // Re-deals the faces still on the board so it can be finished. Returns null if
-  // the leftover positions can never be cleared (for example two stacked tiles).
-  function reshuffle(tiles, alive, seed) {
+  // Re-deals the faces still on the board so it can be finished. "held" is the faces
+  // waiting in the tray: a partner for each is placed where it can be taken first.
+  // Solution: take "singles" in order, then each pair in "order" one after the other.
+  function reshuffle(tiles, alive, seed, held) {
     const r = rng(seed);
     const groups = {};
     for (const i of alive) (groups[matchKey(tiles[i].f)] = groups[matchKey(tiles[i].f)] || []).push(tiles[i].f);
+    Object.values(groups).forEach(g => shuffle(r, g));
+    const lead = shuffle(r, (held || []).map(f => groups[matchKey(f)].pop()));
     const pairs = [];
-    for (const g of Object.values(groups)) {
-      shuffle(r, g);
-      for (let i = 0; i + 1 < g.length; i += 2) pairs.push([g[i], g[i + 1]]);
+    for (const g of Object.values(groups)) for (let i = 0; i + 1 < g.length; i += 2) pairs.push([g[i], g[i + 1]]);
+
+    const takeOne = (rest, list) => {
+      const free = freeIndexes(tiles, rest);
+      const i = free[Math.floor(r() * free.length)];
+      rest.delete(i);
+      list.push(i);
+      return i;
+    };
+    // First choice: both tiles of every pair are open at the same time.
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const rest = new Set(alive), singles = [], faces = {};
+      lead.forEach(f => { faces[takeOne(rest, singles)] = f; });
+      const d = deal(r, tiles, [...rest], pairs, 2);
+      if (d) return { faces: Object.assign(faces, d.faces), singles, order: d.order };
     }
-    return deal(r, tiles, [...alive], pairs, 400);
+    // Awkward leftovers (such as two stacked tiles): the tray lets you take one, then the other.
+    const rest = new Set(alive), sequence = [], faces = {};
+    while (rest.size) takeOne(rest, sequence);
+    const mixed = lead.concat(shuffle(r, pairs).flat());
+    sequence.forEach((i, n) => { faces[i] = mixed[n]; });
+    const singles = sequence.slice(0, lead.length), order = [];
+    for (let n = lead.length; n < sequence.length; n += 2) order.push([sequence[n], sequence[n + 1]]);
+    return { faces, singles, order };
   }
 
   function availablePairs(tiles, alive) {

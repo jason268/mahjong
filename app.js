@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const STORE = 'mahjong-save-v1';
   const RATIO = 1.32; // tile height compared with width
+  const SLOTS = 4;    // tray size: fill it without a match and the level starts over
 
   // ---------- Saved data (stays on this phone) ----------
   function fresh() {
@@ -12,7 +13,7 @@
       salt: bytes[0].toString(36) + bytes[1].toString(36), // makes this phone's levels its own
       level: 1, seen: [], board: null, history: [], days: [], dim: true, haptics: true,
       totals: { cleared: 0, time: 0, pairs: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0,
-        perfect: 0, streak: 0, bestStreak: 0, stars: 0, fastest: null }
+        perfect: 0, streak: 0, bestStreak: 0, stars: 0, fastest: null, fails: 0 }
     };
   }
   let save, saveBroken = false;
@@ -118,27 +119,34 @@
   }
 
   // ---------- Game ----------
-  let board, alive, selected = null, els = [], sheetOpen = false;
+  let board, alive, els = [], sheetOpen = false;
 
-  // "locked" holds matches made before a shuffle: still gone, but no longer undoable.
-  function removedSet() { return new Set(board.removed.concat(board.locked || []).flat()); }
+  const trayFull = () => board.tray.length >= SLOTS;
+  const keyOf = i => E.matchKey(board.tiles[i].f);
 
   function loadLevel() {
     if (!save.board) {
       const made = E.makeLevel(save.salt, save.level, new Set(save.seen));
       save.seen.push(made.shapeHash);
-      save.board = { tiles: made.tiles, original: made.tiles.map(t => t.f), removed: [], locked: [], time: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0 };
+      save.board = { tiles: made.tiles, original: made.tiles.map(t => t.f), gone: [], tray: [], moves: [], time: 0, hints: 0, undos: 0, shuffles: 0, restarts: 0 };
       persist();
     }
+    // A level saved before the tray existed keeps its cleared tiles.
+    const old = save.board;
+    if (old.removed) {
+      old.gone = old.removed.concat(old.locked || []).flat();
+      old.tray = []; old.moves = [];
+      delete old.removed; delete old.locked;
+    }
     board = save.board;
-    const gone = removedSet();
-    alive = new Set(board.tiles.map((_, i) => i).filter(i => !gone.has(i)));
-    selected = null;
+    const off = new Set(board.gone.concat(board.tray)); // cleared, or waiting in the tray
+    alive = new Set(board.tiles.map((_, i) => i).filter(i => !off.has(i)));
     document.documentElement.style.setProperty('--hue', (190 + (save.level - 1) * 47) % 360);
     $('levelName').textContent = 'Level ' + save.level;
     $('sub').textContent = board.tiles.length + ' tiles';
     build();
-    if (!alive.size) finish();
+    if (trayFull()) failed();
+    else if (!alive.size) finish();
   }
 
   function build() {
@@ -196,38 +204,59 @@
     els.forEach((el, i) => {
       el.classList.toggle('blocked', !free.has(i));
       el.classList.toggle('dim', save.dim);
-      el.classList.toggle('selected', i === selected);
       el.classList.toggle('gone', !alive.has(i));
     });
     $('left').textContent = alive.size;
-    $('moves').textContent = E.availablePairs(board.tiles, alive).length;
-    $('undo').disabled = !board.removed.length;
+    const held = new Set(board.tray.map(keyOf));
+    const forTray = new Set([...free].map(keyOf).filter(k => held.has(k)));
+    $('moves').textContent = forTray.size + E.availablePairs(board.tiles, alive).filter(p => !held.has(keyOf(p[0]))).length;
+    $('undo').disabled = !board.moves.length;
+    renderTray();
     $('time').textContent = clock(board.time);
   }
 
+  function renderTray() {
+    const slots = $('tray').children;
+    for (let n = 0; n < SLOTS; n++) {
+      const i = board.tray[n];
+      slots[n].innerHTML = i === undefined ? '' :
+        `<div class="tile" data-i="${i}" role="img" aria-label="in tray: ${describe(board.tiles[i].f)}">${art(board.tiles[i].f)}</div>`;
+    }
+    $('tray').classList.toggle('warn', board.tray.length === SLOTS - 1);
+  }
+
+  // Tapping an open tile sends it to the tray. A matching pair there clears itself.
   function tap(i) {
-    if (!alive.has(i)) return;
+    if (!alive.has(i) || trayFull()) return;
     els.forEach(e => e.classList.remove('hint', 'nope'));
     if (!E.freeIndexes(board.tiles, alive).includes(i)) {
       void els[i].offsetWidth; // restart the wiggle
       els[i].classList.add('nope');
       return toast('That tile is blocked');
     }
-    if (selected === null || selected === i) { selected = selected === i ? null : i; return update(); }
-    if (E.matchKey(board.tiles[selected].f) !== E.matchKey(board.tiles[i].f)) { selected = i; return update(); }
-    const pair = [selected, i];
-    pair.forEach(p => { alive.delete(p); sparks(els[p]); });
-    board.removed.push(pair);
-    save.totals.pairs++;
-    selected = null;
+    alive.delete(i);
+    const at = board.tray.findIndex(h => keyOf(h) === keyOf(i));
+    if (at < 0) {
+      board.tray.push(i);
+      board.moves.push({ i });
+    } else {
+      const mate = board.tray.splice(at, 1)[0];
+      board.gone.push(mate, i);
+      board.moves.push({ i, mate, at });
+      save.totals.pairs++;
+      sparks(els[i]);
+      sparks($('tray').children[at]);
+    }
+    if (trayFull()) { save.totals.fails = (save.totals.fails || 0) + 1; save.totals.streak = 0; }
     persist();
     update();
-    if (!alive.size) setTimeout(finish, 350);
-    else if (!E.availablePairs(board.tiles, alive).length) setTimeout(stuck, 400);
+    if (trayFull()) setTimeout(failed, 450);
+    else if (!alive.size) setTimeout(() => { if (save.board && !alive.size) finish(); }, 350);
   }
 
   function sparks(el) {
-    const x = el.offsetLeft + el.offsetWidth / 2, y = el.offsetTop + el.offsetHeight / 2;
+    const box = el.getBoundingClientRect(), home = $('board').getBoundingClientRect();
+    const x = box.left - home.left + box.width / 2, y = box.top - home.top + box.height / 2;
     for (let k = 0; k < 7; k++) {
       const d = document.createElement('i'), a = Math.random() * 6.28, r = 24 + Math.random() * 26;
       d.className = 'spark';
@@ -237,50 +266,79 @@
     }
   }
 
+  // Takes back the last tap.
   function undo() {
-    const pair = board.removed.pop();
-    if (!pair) return;
-    pair.forEach(i => alive.add(i));
-    board.undos++; save.totals.undos++; save.totals.pairs--;
-    selected = null;
+    if (trayFull()) return;
+    const move = board.moves.pop();
+    if (!move) return;
+    if (move.mate === undefined) {
+      board.tray.splice(board.tray.indexOf(move.i), 1);
+    } else {
+      board.gone = board.gone.filter(g => g !== move.i && g !== move.mate);
+      board.tray.splice(move.at, 0, move.mate);
+      save.totals.pairs--;
+    }
+    alive.add(move.i);
+    board.undos++; save.totals.undos++;
     persist(); update();
   }
 
   function hint() {
-    const pairs = E.availablePairs(board.tiles, alive);
-    if (!pairs.length) return stuck();
-    // Suggest the match that frees up the most.
-    let best = pairs[0], score = -1;
-    for (const p of pairs) {
-      const rest = new Set(alive); p.forEach(i => rest.delete(i));
-      const s = E.freeIndexes(board.tiles, rest).length + (board.tiles[p[0]].z + board.tiles[p[1]].z) / 2;
-      if (s > score) { score = s; best = p; }
+    if (trayFull()) return;
+    const free = E.freeIndexes(board.tiles, alive);
+    let best = null;
+    // 1. A tile that matches one in the tray.
+    const match = free.find(i => board.tray.some(h => keyOf(h) === keyOf(i)));
+    if (match !== undefined) best = [match, board.tray.find(h => keyOf(h) === keyOf(match))];
+    // The other ideas use a tray space for a moment, so they need two to spare.
+    if (!best && board.tray.length <= SLOTS - 2) {
+      let score = -1;
+      for (const p of E.availablePairs(board.tiles, alive)) {
+        const rest = new Set(alive); p.forEach(i => rest.delete(i));
+        const s = E.freeIndexes(board.tiles, rest).length + (board.tiles[p[0]].z + board.tiles[p[1]].z) / 2;
+        if (s > score) { score = s; best = p; }
+      }
+      // 2. A tile that uncovers its own partner.
+      for (let n = 0; !best && n < free.length; n++) {
+        const rest = new Set(alive); rest.delete(free[n]);
+        const partner = E.freeIndexes(board.tiles, rest).find(j => keyOf(j) === keyOf(free[n]));
+        if (partner !== undefined) best = [free[n], partner];
+      }
     }
+    if (!best) return toast('No safe match. Try Undo or Shuffle');
     board.hints++; save.totals.hints++;
     persist();
     els.forEach(e => e.classList.remove('hint'));
-    best.forEach(i => { void els[i].offsetWidth; els[i].classList.add('hint'); });
+    best.forEach(i => {
+      const el = alive.has(i) ? els[i] : $('tray').querySelector(`[data-i="${i}"]`);
+      void el.offsetWidth; el.classList.add('hint');
+    });
   }
 
   function shuffleBoard() {
-    const result = E.reshuffle(board.tiles, alive, save.salt + Date.now());
-    if (!result) { toast('A shuffle cannot fix this one'); return false; }
+    if (trayFull() || !alive.size) return;
+    const result = E.reshuffle(board.tiles, alive, save.salt + Date.now(), board.tray.map(i => board.tiles[i].f));
     for (const i of alive) board.tiles[i].f = result.faces[i];
-    // Old removed tiles no longer pair with the new deal, so undo history ends here.
+    // Earlier matches no longer fit the new deal, so undo history ends here.
     board.shuffles++; save.totals.shuffles++;
-    board.locked = board.locked.concat(board.removed);
-    board.removed = [];
-    selected = null;
+    board.moves = [];
     persist(); build();
-    return true;
   }
 
+  // Back to the start of the level.
   function restart() {
-    save.totals.pairs -= board.removed.length + board.locked.length;
-    board.removed = []; board.locked = [];
+    const wasFull = trayFull(); // a full tray is counted as that, not also as a restart
+    save.totals.pairs -= board.gone.length / 2;
+    board.gone = []; board.tray = []; board.moves = [];
     board.original.forEach((f, i) => { board.tiles[i].f = f; });
-    board.restarts++; save.totals.restarts++; save.totals.streak = 0;
+    board.restarts++; if (!wasFull) save.totals.restarts++; save.totals.streak = 0;
     persist(); close(); loadLevel();
+  }
+
+  function failed() {
+    if (!save.board || !trayFull()) return;
+    show(`<h2>Tray is full</h2><p>No match among the ${SLOTS} tiles, so level ${save.level} starts over.</p>
+      <div class="actions"><button class="btn primary" data-do="restart">Start level again</button></div>`, false);
   }
 
   function finish() {
@@ -307,14 +365,6 @@
       <button class="btn" data-do="stats">See all stats</button></div>`, false);
   }
 
-  function stuck() {
-    show(`<h2>No matches left</h2><p>${alive.size} tiles are still on the board.</p>
-      <div class="actions">
-      <button class="btn primary" data-do="stuckShuffle">Shuffle the rest</button>
-      <button class="btn" data-do="stuckUndo" ${board.removed.length ? '' : 'disabled'}>Undo last match</button>
-      <button class="btn" data-do="restart">Restart level</button></div>`, true);
-  }
-
   // ---------- Stats ----------
   const dayNumber = d => Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000);
   function dayStreak() {
@@ -332,6 +382,7 @@
   const stat = (v, label) => `<div class="stat"><b>${v}</b><span>${label}</span></div>`;
 
   function statsScreen(afterWin) {
+    if (!afterWin && save.board && trayFull()) return failed();
     const t = save.totals, h = save.history;
     const recent = h.slice(-20);
     const pace = recent.map(r => r.secs / (r.tiles / 2));
@@ -342,7 +393,7 @@
         ${stat(t.streak, 'clean streak')}${stat(t.bestStreak, 'best streak')}${stat(dayStreak(), 'days in a row')}
         ${stat(clock(t.time), 'time on cleared levels')}${stat(t.cleared ? clock(t.time / t.cleared) : '-', 'average level')}${stat(save.days.length, 'days played')}
         ${stat(t.fastest ? (t.fastest.secs / (t.fastest.tiles / 2)).toFixed(1) + 's' : '-', t.fastest ? 'best per match (level ' + t.fastest.level + ')' : 'best per match')}
-        ${stat(t.pairs, 'matches made')}${stat(t.restarts, 'restarts')}
+        ${stat(t.pairs, 'matches made')}${stat(t.restarts, 'restarts')}${stat(t.fails || 0, 'full trays')}
         ${stat(t.hints, 'hints')}${stat(t.undos, 'undos')}${stat(t.shuffles, 'shuffles')}
       </div>
       ${recent.length ? `<h3>Seconds per match, last ${recent.length} levels (shorter is faster)</h3>
@@ -373,9 +424,7 @@
     stats() { statsScreen(true); },
     restart,
     dim() { save.dim = !save.dim; persist(); update(); statsScreen(); },
-    haptics() { save.haptics = !save.haptics; persist(); setNavTickers(); build(); statsScreen(); },
-    stuckShuffle() { close(); shuffleBoard(); },
-    stuckUndo() { close(); undo(); }
+    haptics() { save.haptics = !save.haptics; persist(); setNavTickers(); build(); statsScreen(); }
   };
   $('sheet').addEventListener('click', e => {
     const b = e.target.closest('[data-do]');

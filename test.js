@@ -23,20 +23,42 @@ for (let level = 1; level <= N; level++) {
     assert(free.includes(a) && free.includes(b), 'blocked tile in solution ' + level);
     assert.strictEqual(E.matchKey(L.tiles[a].f), E.matchKey(L.tiles[b].f));
     alive.delete(a); alive.delete(b);
-    if (level % 100 === 0 && alive.size === Math.floor(L.tiles.length / 4) * 2) {
-      const s = E.reshuffle(L.tiles, alive, 'x' + level);
-      if (s) {
-        const copy = L.tiles.map((t, i) => ({ ...t, f: alive.has(i) ? s.faces[i] : t.f }));
-        const rest = new Set(alive);
-        for (const [c, d] of s.order) {
-          const f = E.freeIndexes(copy, rest);
-          assert(f.includes(c) && f.includes(d) && E.matchKey(copy[c].f) === E.matchKey(copy[d].f), 'bad shuffle ' + level);
-          rest.delete(c); rest.delete(d);
-        }
-      }
-    }
   }
   assert.strictEqual(alive.size, 0);
 }
 assert.strictEqual(deals.size, N);
+// Shuffle with tiles held in the tray: the promised solution must really clear the board.
+let shuffles = 0;
+for (let level = 1; level <= 600; level++) {
+  const L = E.makeLevel('tray', level, null);
+  const alive = new Set(L.tiles.map((_, i) => i)), tray = [];
+  let n = 0;
+  const random = k => (Math.imul(level * 7919 + ++n, 2654435761) >>> 8) % k;
+  // Take random open tiles, clearing matches, until the board is partly played.
+  const stopAt = random(L.tiles.length - 2);
+  while (alive.size > stopAt) {
+    const free = E.freeIndexes(L.tiles, alive);
+    const match = free.find(i => tray.some(h => E.matchKey(L.tiles[h].f) === E.matchKey(L.tiles[i].f)));
+    if (match === undefined && tray.length === 3) break;
+    const i = match === undefined ? free[random(free.length)] : match;
+    const at = tray.findIndex(h => E.matchKey(L.tiles[h].f) === E.matchKey(L.tiles[i].f));
+    alive.delete(i);
+    if (at < 0) tray.push(i); else tray.splice(at, 1);
+  }
+  const s = E.reshuffle(L.tiles, alive, 'x' + level, tray.map(i => L.tiles[i].f));
+  const copy = L.tiles.map((t, i) => ({ ...t, f: alive.has(i) ? s.faces[i] : t.f }));
+  const faces = list => list.map(i => i.f).sort().join();
+  assert.strictEqual(faces([...alive].map(i => copy[i])), faces([...alive].map(i => L.tiles[i])), 'faces changed ' + level);
+  const held = tray.slice();
+  for (const i of s.singles.concat(s.order.flat())) {
+    assert(E.freeIndexes(copy, alive).includes(i), 'blocked after shuffle ' + level);
+    alive.delete(i);
+    const at = held.findIndex(h => E.matchKey(copy[h].f) === E.matchKey(copy[i].f));
+    if (at < 0) held.push(i); else held.splice(at, 1);
+    assert(held.length < 4, 'tray overflow ' + level);
+  }
+  assert.strictEqual(alive.size + held.length, 0, 'not cleared ' + level);
+  shuffles++;
+}
+console.log(`OK: ${shuffles} shuffles with a part-filled tray were all solvable.`);
 console.log(`OK: ${N} levels, all solvable, all shapes and deals different. Slowest build ${worst} ms.`);
