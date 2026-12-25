@@ -6,6 +6,7 @@
   const RATIO = 1.32; // tile height compared with width
   const SLOTS = 4;    // tray size: fill it without a match and the level starts over
   const RULES = 2;    // goes up when the way levels are dealt changes
+  const LIMITS = { undo: 10, hint: 5, shuffle: 3 }; // helps for every 10 levels
   const still = window.matchMedia('(prefers-reduced-motion: reduce)'); // iPhone "Reduce Motion"
 
   // ---------- Saved data (stays on this phone) ----------
@@ -167,6 +168,30 @@
       persist();
     }
     return boardNow.theme;
+  }
+
+  // ---------- Limited helps ----------
+  // Each block of 10 levels (1-10, 11-20...) has its own supply. Restarting does not refill it.
+  function used() {
+    const block = Math.floor((save.level - 1) / 10);
+    if (!save.helps || save.helps.block !== block) save.helps = { block, undo: 0, hint: 0, shuffle: 0 };
+    return save.helps;
+  }
+  const helpsLeft = kind => Math.max(0, LIMITS[kind] - used()[kind]);
+  const refillAt = () => (used().block + 1) * 10 + 1;
+  function spend(kind) {
+    if (!helpsLeft(kind)) { toast(`No ${kind}s left until level ${refillAt()}`); return false; }
+    used()[kind]++;
+    return true;
+  }
+  function showHelps() {
+    for (const kind in LIMITS) {
+      const button = $(kind);
+      let badge = button.querySelector('em');
+      if (!badge) button.appendChild(badge = document.createElement('em'));
+      badge.textContent = helpsLeft(kind);
+      button.classList.toggle('spent', !helpsLeft(kind));
+    }
   }
 
   // ---------- Game ----------
@@ -344,6 +369,7 @@
     const forTray = new Set([...free].map(keyOf).filter(k => held.has(k)));
     $('moves').textContent = forTray.size + E.availablePairs(board.tiles, alive).filter(p => !held.has(keyOf(p[0]))).length;
     $('undo').disabled = !board.moves.length;
+    showHelps();
     renderTray();
     $('time').textContent = clock(board.time);
   }
@@ -403,9 +429,8 @@
 
   // Takes back the last tap.
   function undo() {
-    if (trayFull()) return;
+    if (trayFull() || !board.moves.length || !spend('undo')) return;
     const move = board.moves.pop();
-    if (!move) return;
     if (move.mate === undefined) {
       board.tray.splice(board.tray.indexOf(move.i), 1);
     } else {
@@ -420,6 +445,7 @@
 
   function hint() {
     if (trayFull()) return;
+    if (!helpsLeft('hint')) return spend('hint');
     const free = E.freeIndexes(board.tiles, alive);
     let best = null;
     // 1. A tile that matches one in the tray.
@@ -441,8 +467,9 @@
       }
     }
     if (!best) return toast('No safe match. Try Undo or Shuffle');
+    spend('hint');
     board.hints++; save.totals.hints++;
-    persist();
+    persist(); showHelps();
     els.forEach(e => e.classList.remove('hint'));
     best.forEach(i => {
       const el = alive.has(i) ? els[i] : $('tray').querySelector(`[data-i="${i}"]`);
@@ -451,7 +478,7 @@
   }
 
   function shuffleBoard() {
-    if (trayFull() || !alive.size) return;
+    if (trayFull() || !alive.size || !spend('shuffle')) return;
     const result = E.reshuffle(board.tiles, alive, save.salt + Date.now(), board.tray.map(i => board.tiles[i].f));
     for (const i of alive) board.tiles[i].f = result.faces[i];
     // Earlier matches no longer fit the new deal, so undo history ends here.
@@ -532,6 +559,7 @@
         ${stat(t.pairs, 'matches made')}${stat(t.restarts, 'restarts')}${stat(t.fails || 0, 'full trays')}
         ${stat(t.hints, 'hints')}${stat(t.undos, 'undos')}${stat(t.shuffles, 'shuffles')}
       </div>
+      <p>Left until level ${refillAt()}: ${helpsLeft('undo')} undos, ${helpsLeft('hint')} hints, ${helpsLeft('shuffle')} shuffles. Every 10 levels you get ${LIMITS.undo}, ${LIMITS.hint} and ${LIMITS.shuffle}.</p>
       ${recent.length ? `<h3>Seconds per match, last ${recent.length} levels (shorter is faster)</h3>
       <div class="bars">${pace.map(p => `<div style="height:${p / top * 100}%"></div>`).join('')}</div>
       <h3>Recent levels</h3><table><tr><th>Level</th><th>Tiles</th><th>Time</th><th>Stars</th></tr>

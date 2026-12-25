@@ -130,22 +130,154 @@
     ['Meteor Shower', S, 225, ['#02041a', '#0c1446', '#2c2a68'], () => stars(80) + shooting(16, '#dff0ff') + shooting(6, '#ffd9a0') + orb(64, 160, 22, '#eef0ff') + moonCraters(64, 160, 22) + ground(670, 50, '#0c0f2c', 100) + ground(735, 26, '#060819') + path('M286 700h54v-34l-27-22-27 22z', '#05060f') + rect(306, 676, 12, 14, '#ffd36a') + move('puff', 326, 640, circle(0, 0, 7, '#9aa0c0', 'opacity=".5"'), 4)]
   ];
 
-  // Once every place has been visited, they return in a different light.
-  const LIGHT = [['', ''], ['at Dawn', '#ff9a7a'], ['at Dusk', '#6a2a9a'], ['by Night', '#06103a']];
-  const DEEP = [['', ''], ['in Infrared', '#d0342c'], ['in Ultraviolet', '#6a3cff'], ['in Radio', '#0f9a6a']];
+  // ---------- Endless places ----------
+  // Real names, each with a kind. The game composes a new picture for one every
+  // time it comes up, so these are artist's impressions, not portraits.
+  const NAMES = {
+    mountain: 'Everest|K2|Denali|Kilimanjaro|Aconcagua|Mont Blanc|Elbrus|Mount Rainier|Annapurna|Kangchenjunga|The Eiger|Fitz Roy|Mount Cook|Mount Kenya|Grand Teton|Ben Nevis|Table Mountain|Mount Olympus|Lhotse|Mount Whitney|Ama Dablam|Triglav|Mount Logan|Cotopaxi',
+    volcano: 'Vesuvius|Mount Etna|Stromboli|Krakatoa|Popocatepetl|Mount St. Helens|Mount Pinatubo|Eyjafjallajokull|Mauna Loa|Mount Bromo|Mount Erebus|Arenal|Villarrica|Sakurajima|Nyiragongo|Mount Teide|Mount Mayon|Hekla',
+    island: 'Bora Bora|Maui|Bali|Fiji|Tahiti|Maldives|Seychelles|Mauritius|Zanzibar|Capri|Phuket|Barbados|Aruba|Palawan|Kauai|Madeira|Mallorca|Socotra|Galapagos|Moorea|Santa Lucia|Sardinia',
+    desert: 'Gobi Desert|Atacama Desert|Namib Desert|Kalahari Desert|Mojave Desert|Sonoran Desert|Thar Desert|Arabian Desert|Wadi Rum|White Sands|Simpson Desert|Taklamakan Desert|Negev Desert|Great Sandy Desert|Karakum Desert|Death Valley',
+    waterfall: 'Angel Falls|Victoria Falls|Iguazu Falls|Gullfoss|Yosemite Falls|Kaieteur Falls|Plitvice Falls|Skogafoss|Sutherland Falls|Jog Falls|Multnomah Falls|Havasu Falls|Ban Gioc Falls|Dettifoss|Kuang Si Falls|Seljalandsfoss',
+    canyon: 'Antelope Canyon|Bryce Canyon|Zion Canyon|Copper Canyon|Fish River Canyon|Colca Canyon|Verdon Gorge|Tara Gorge|Waimea Canyon|Canyonlands|Black Canyon|Todra Gorge|Kings Canyon|Samaria Gorge',
+    lake: 'Lake Louise|Lake Tahoe|Crater Lake|Lake Como|Lake Baikal|Lake Titicaca|Loch Ness|Lake Bled|Moraine Lake|Lake Geneva|Lake Tekapo|Lake Atitlan|Lake Victoria|Lake Garda|Peyto Lake|Lake Hillier|Lake Pukaki|Lake Lucerne',
+    forest: 'Black Forest|Daintree Forest|Congo Rainforest|Sherwood Forest|Tongass Forest|Bialowieza Forest|Monteverde Cloud Forest|Hoh Rainforest|Sundarbans|Yakushima Forest|Sinharaja Forest|Muir Woods|Sequoia Grove|Tsingy Forest|Kakamega Forest|Waipoua Forest',
+    city: 'Tokyo|London|Hong Kong|Dubai|Singapore|Chicago|Toronto|Shanghai|Istanbul|Barcelona|Seattle|Amsterdam|Prague|Vienna|Lisbon|San Francisco|Cape Town|Buenos Aires|Mumbai|Seoul|Stockholm|Havana|Marrakesh|Reykjavik',
+    polar: 'Svalbard|Greenland Ice Sheet|Lapland|Yukon|Siberian Tundra|Ross Ice Shelf|Ellesmere Island|Baffin Island|Franz Josef Land|Tromso|Nunavut|South Georgia',
+    sea: 'Belize Barrier Reef|Raja Ampat|Red Sea|Coral Triangle|Sargasso Sea|Ningaloo Reef|Tubbataha Reef|Palau|Andaman Sea|Coral Sea|Caribbean Sea|Sea of Cortez',
+    moon: 'Europa|Titan|Io|Enceladus|Ganymede|Callisto|Triton|Charon|Phobos|Deimos|Mimas|Iapetus|Rhea|Dione|Tethys|Hyperion|Miranda|Ariel|Umbriel|Titania|Oberon|Nereid|Mercury|Ceres|Vesta|Eris|Haumea|Makemake',
+    world: 'Venus|Uranus|Kepler-22b|Kepler-452b|Proxima Centauri b|TRAPPIST-1e|51 Pegasi b|HD 189733 b|WASP-12b|55 Cancri e|TOI-700 d|K2-18b|LHS 1140 b|GJ 1214 b',
+    nebula: 'Crab Nebula|Horsehead Nebula|Helix Nebula|Carina Nebula|Eagle Nebula|Lagoon Nebula|Ring Nebula|Trifid Nebula|Veil Nebula|Rosette Nebula|Tarantula Nebula|Cat\'s Eye Nebula|Butterfly Nebula|Owl Nebula|Dumbbell Nebula|Flame Nebula|Heart Nebula|Soul Nebula|Bubble Nebula|Pelican Nebula',
+    galaxy: 'Whirlpool Galaxy|Sombrero Galaxy|Triangulum Galaxy|Pinwheel Galaxy|Cartwheel Galaxy|Black Eye Galaxy|Cigar Galaxy|Sunflower Galaxy|Large Magellanic Cloud|Small Magellanic Cloud|Centaurus A|Bode\'s Galaxy|Tadpole Galaxy|Sculptor Galaxy|Needle Galaxy|Antennae Galaxies',
+    star: 'Sirius|Betelgeuse|Rigel|Vega|Polaris|Antares|Aldebaran|Arcturus|Capella|Deneb|Altair|Spica|Pollux|Fomalhaut|Regulus|Canopus|Procyon|Achernar|Mira|Castor|The Pleiades|The Hyades'
+  };
+  const SPACE = { moon: 1, world: 1, nebula: 1, galaxy: 1, star: 1 };
+  const GENERATED = Object.keys(NAMES).flatMap(kind => NAMES[kind].split('|').map(name => [name, kind]));
 
-  // Which place a level shows. No level gets the same name as another.
+  const pickOne = list => list[Math.floor(r() * list.length)];
+  const times = () => pickOne([ // sky, top to bottom, and whether it is dark
+    [['#2f6fc4', '#8ec5ee', '#e8f6ff'], false], [['#27407e', '#c0708f', '#ffc79a'], false], [['#3a1d5c', '#c2486a', '#ff9d4d'], false],
+    [['#070d2b', '#1a2a63', '#46609f'], true], [['#10102e', '#4a2b73', '#c76b8e'], true], [['#1d5c8c', '#6fc0c4', '#f4eec4'], false]
+  ]);
+  const sunOrMoon = dark => orb(between(50, 350), between(130, 240), between(18, 38), dark ? '#eef1ff' : pickOne(['#fff2c0', '#ffd27a', '#ff8a5c'])) + (dark ? stars(50) : clouds(Math.floor(between(1, 5)), between(110, 180), '#fff'));
+  const range = (base, color, snowy) => many(Math.floor(between(2, 4)), i => {
+    const x = between(30, 370), w = between(200, 340), h = between(110, 260);
+    return peak(x, base, w, h, color[i % color.length]) + (snowy ? snowcap(x, base, w, h, between(.25, .45)) : '');
+  });
+  const woods = (y, color, count) => many(count, i => pine(i * 400 / count + between(-8, 8), y + between(-14, 22), between(36, 88), color[i % color.length]));
+  const critters = dark => pickOne([() => birds(Math.floor(between(2, 7)), between(130, 260), dark ? '#cfd8ff' : '#26344f'),
+    () => many(14, () => move('wander', between(0, 400), between(520, 760), glow(0, 0, 5, '#fff7a0', 1), between(5, 11))),
+    () => many(Math.floor(between(2, 5)), () => move('float', between(30, 370), between(120, 280), balloon(pickOne(['#e8453c', '#ffb11f', '#2f9e8f', '#7a54c7']), between(.6, 1.1)), between(7, 14)))])();
+
+  const SCENE = {
+    mountain: dark => sunOrMoon(dark) + range(670, pickOne([['#46578c', '#34406e'], ['#6b5a78', '#4d3f5e'], ['#4f7268', '#37564f']]), true) +
+      (r() < .5 ? water(660, pickOne(['#2c4f78', '#2a6a70']), '#dff') : ground(655, 24, pickOne(['#3f6b42', '#e8f2fb', '#8a6f4a']))) + woods(735, ['#173a30', '#24503c'], Math.floor(between(6, 18))) + critters(dark),
+    volcano: () => { const x = between(130, 270), top = between(440, 510); return stars(30) + glow(x, top, between(110, 170), '#ff6a1f', .7) +
+      path(`M${x - 220} 720L${x - 45} ${top}h30l14 14 16-12 14 14 18-16h12L${x + 220} 720z`, pickOne(['#1c0d12', '#241a22', '#2b1810'])) +
+      many(Math.floor(between(1, 4)), i => line(`M${n(x - 24 + i * 24)} ${top + 12}q${n(between(-40, 40))} 80 ${n(between(-20, 20))} 130t${n(between(-30, 30))} 130`, '#ff7a1a', between(3, 7))) +
+      (r() < .5 ? water(710, '#1a1430', '#ff9a4a') : ground(715, 18, '#2a0d0c')) + embers(Math.floor(between(15, 36)), x, top, 36) +
+      many(5, () => move('puff', x + between(-35, 35), top - 40, circle(0, 0, between(18, 34), '#5a4550', 'opacity=".55"'), between(5, 9))); },
+    island: dark => { const x = between(90, 310); return sunOrMoon(dark) + water(600, pickOne(['#127a9a', '#1b8f8a', '#1668b3']), '#e8fbff') +
+      (r() < .6 ? peak(400 - x, 605, between(150, 260), between(60, 150), '#2f6a52') : '') + oval(x, 716, between(100, 170), 30, '#eed39a') +
+      many(Math.floor(between(2, 5)), i => palm(x - 60 + i * 38 + between(-8, 8), 712, between(64, 130), '#173a28')) +
+      move(pickOne(['cross', 'back']), r() < .5 ? -60 : 200, between(640, 670), boat('#fff', pickOne(['#ff6b6b', '#ffe08a', '#fff'])), between(34, 60)) + move('bob', 400 - x, 765, boat('#5a3420', '#f2a65a'), 5) + critters(dark); },
+    desert: dark => { const sand = pickOne([['#d9873a', '#b9652a', '#8f4519'], ['#e6c08a', '#c99a62', '#9c6f42'], ['#c4553a', '#9a3b2a', '#6e271f'], ['#f2ead8', '#d8ccb4', '#b4a68c']]);
+      return sunOrMoon(dark) + (r() < .4 ? range(640, ['#8a4a3a', '#6e382e'], false) : '') + ground(600 + between(-20, 30), 70, sand[0], 200) + ground(672, 55, sand[1], 133) + ground(738, 38, sand[2]) +
+        many(Math.floor(between(0, 4)), () => { const x = between(20, 380), y = between(690, 760); return line(`M${n(x)} ${n(y)}v-46m0 26h-12v-14m12 8h12v-18`, '#2f5a34', 7); }) +
+        many(20, () => move('gust', between(-60, 400), between(580, 760), line('M0 0h22', '#fff0cf', 1.4), between(2.5, 6))); },
+    waterfall: dark => { const left = between(30, 130), width = between(110, 240); return sunOrMoon(dark) + rect(0, between(480, 530), 400, 300, pickOne(['#4b5a4a', '#5e4a3c', '#3f4f5c'])) + woods(515, ['#1f4a32', '#2c6440'], 16) +
+      rect(left, 525, width, 215, '#bfe9f2') + many(46, () => move('pour', between(left, left + width), 530, line(`M0 0v${n(between(14, 40))}`, '#fff', 2.2), between(.9, 1.8))) +
+      water(730, pickOne(['#2f8fa8', '#2a7a6a']), '#fff') + many(10, i => move('puff', left + i * width / 9, 735, circle(0, 0, between(14, 28), '#fff', 'opacity=".5"'), between(3, 6))) + critters(dark); },
+    canyon: dark => { const c = pickOne([['#d07a4c', '#b5552f', '#8f3d24', '#5e2616'], ['#e0a070', '#c4764a', '#9a5034', '#6a3020'], ['#b8707a', '#964a5c', '#723044', '#4a1c30']]), mid = between(130, 270);
+      return sunOrMoon(dark) + many(4, i => { const y = 540 + i * 58, gap = 120 - i * 26; return path(`M0 800V${n(y + between(-25, 10))}h${n(mid - gap - 40)}l14 26h24l${n(between(8, 30))} 40L${n(mid)} ${y + 110}L${n(mid + gap / 2)} ${y + 44}h24l14-30h${n(400 - mid)}V800z`, c[i]); }) +
+        line(`M${n(mid - 10)} 800q40-60 8-110t8-70`, '#4fb3bf', between(4, 9)) + critters(dark); },
+    lake: dark => sunOrMoon(dark) + range(630, pickOne([['#3f5a70', '#2f4558'], ['#4a6a54', '#365040']]), r() < .6) + woods(632, ['#1c4438', '#285844'], 24) + water(645, pickOne(['#1f7f92', '#25658c', '#3a8a7a', '#c46a94']), '#eaffff') +
+      many(Math.floor(between(1, 4)), () => move(pickOne(['glide', 'bob']), between(40, 300), between(680, 760), boat(pickOne(['#5a3420', '#22303c', '#fff']), pickOne(['#fff', '#ff6b6b', '#ffe08a'])), between(5, 40))) + critters(dark),
+    forest: dark => { const leaf = pickOne([['#17582f', '#0e4024'], ['#8a3f1c', '#5e2a14'], ['#2f6a5a', '#1c4a40'], ['#6a7a24', '#465214']]); return (dark ? stars(30) : '') +
+      many(5, i => `<g class="m sway" style="animation-duration:${10 + i * 2}s">${path(`M${60 + i * 80} -20h30l-90 700h-60z`, '#fff3bd', 'opacity=".1"')}</g>`) +
+      many(Math.floor(between(4, 9)), i => { const x = i % 2 ? between(0, 90) : between(310, 400), w = between(9, 28); return rect(x, 0, w, 780, pickOne(['#4a2a1c', '#6a3a24', '#3a3028'])); }) +
+      many(12, i => circle(i * 38, 660 + between(-40, 30), between(34, 58), leaf[0])) + many(10, i => circle(i * 46, 735 + between(-15, 20), between(40, 60), leaf[1])) +
+      (r() < .5 ? leaves(16, pickOne(['#b6dd6a', '#ffb04a', '#ffd84a'])) : many(20, () => move('wander', between(0, 400), between(100, 760), glow(0, 0, 6, '#fff7a0', 1), between(5, 11)))); },
+    city: dark => { const night = pickOne(['#1a2352', '#1d1740', '#233044', '#3a2340']); return sunOrMoon(dark) + many(9, i => building(i * 48 - 8, 690, between(30, 44), between(50, 130), night + 'aa', '#ffe9a077')) +
+      many(12, i => building(i * 35 - 6, 712, between(24, 34), between(50, 200), night, pickOne(['#ffe9a0', '#9fe8ff', '#ffc4a0']))) + many(3, () => { const x = between(20, 380), h = between(200, 300); return peak(x, 520, 26, between(20, 60), night) + rect(x - 13, 520, 26, 200, night) + move('twinkle', x, 455, circle(0, 0, 3, '#ff5454'), 1.6); }) +
+      water(710, '#141c44', '#ffd27a') + move(pickOne(['cross', 'back']), r() < .5 ? -60 : 460, between(735, 775), boat('#e8e8f0', '#ffb05c'), between(30, 55)) +
+      move('cross', -60, between(130, 250), path('M-18 0h30l8-3-8-3h-12l-8-10h-5l4 10h-7l-4-6h-3l2 12z', '#dfe6ff'), between(22, 40)); },
+    polar: dark => (dark ? stars(50) + ribbons(pickOne([['#3dffa0', '#38e0d0'], ['#9a6bff', '#3dffa0'], ['#ff6bb0', '#9a6bff']]), between(120, 180)) : sunOrMoon(false)) + range(650, ['#b9dcec', '#8fbdd6'], true) + water(640, '#1d5b80', '#cbefff') +
+      many(Math.floor(between(1, 4)), () => move('bob', between(40, 360), between(665, 700), path('M-34 8l12-30 14 8 12-20 18 26 14 16z', '#effaff'), between(5, 9))) + ground(738, 14, '#f4fbff') +
+      many(Math.floor(between(0, 6)), i => move('waddle', between(20, 370), 740, oval(0, 0, 8, 13, '#10151f') + oval(1, 2, 5, 9, '#fff') + circle(0, -13, 5, '#10151f') + path('M3-13l7 2-7 2z', '#ff9b2e'), 1 + i * .12)) + snow(34),
+    sea: () => many(6, i => `<g class="m sway" style="animation-duration:${8 + i}s">${path(`M${i * 75 - 20} 0h26l${60 + i * 6} 620h-55z`, '#bff', 'opacity=".07"')}</g>`) + ground(705, 30, pickOne(['#c9a56a', '#a8917a', '#d8c49a'])) +
+      many(Math.floor(between(7, 14)), () => { const x = between(5, 395), c = pickOne(['#ff6f7d', '#ff9f43', '#b56bd6', '#ffd23f', '#4fd6b0']); return r() < .5 ? line(`M${n(x)} 765v-40m0 20l-18-30m18 14l16-36m-16 52l10-20`, c, 8) : circle(x, 752, between(12, 26), c) + circle(x - 8, 746, 5, '#fff5'); }) +
+      many(9, () => move('weed', between(0, 400), 775, line('M0 0q-14-30 0-55t0-55', pickOne(['#2fae77', '#6aa84f', '#1f8f8a']), 5), between(3, 6))) +
+      fish(Math.floor(between(5, 14)), [pickOne(['#ffb02e', '#ff5d73']), pickOne(['#ffe95c', '#8ae0ff']), pickOne(['#c49bff', '#fff'])]) + bubbles(14),
+    moon: () => { const c = pickOne([['#c9b48a', '#6a5636'], ['#d8e4ee', '#5a6a86'], ['#e0b04a', '#8a4a1c'], ['#a8a4a0', '#46423e'], ['#c48a6a', '#5a3020']]), x = between(80, 320), y = between(170, 240), rad = between(46, 82);
+      return stars(80) + planet(between(20, 380), between(640, 740), between(60, 180), pickOne(['#d8b48a', '#e8c583', '#3b6fe0', '#7fd0d8']), '#000') + glow(x, y, rad * 2, c[0], .35) + circle(x, y, rad, c[0]) + moonCraters(x, y, rad) +
+        many(Math.floor(between(0, 5)), () => line(`M${n(x - rad * .7)} ${n(y + between(-.6, .6) * rad)}q${n(rad * .7)} ${n(between(-18, 18))} ${n(rad * 1.4)} 0`, c[1], between(1, 3))) +
+        path(`M${x} ${y - rad}a${rad} ${rad} 0 0 1 0 ${2 * rad}a${n(rad * between(.3, .7))} ${rad} 0 0 0 0 ${-2 * rad}z`, '#000', 'opacity=".45"') + ground(748, 26, c[1], 80) + rocks(Math.floor(between(0, 8)), '#6d6355'); },
+    world: () => { const c = pickOne([['#e8c583', '#8a6a3a'], ['#7fd0d8', '#2a6a86'], ['#d86a4a', '#6a2418'], ['#8ad07a', '#2a6038'], ['#b79bff', '#4a2a8a'], ['#c9c2b8', '#5a544c']]), x = between(100, 300), y = between(180, 240), rad = between(48, 80), ringed = r() < .35;
+      return stars(80) + orb(between(30, 370), between(110, 150), between(8, 20), pickOne(['#fff2c0', '#ffb08a', '#cfe0ff'])) + move('breathe', x, y, `<g transform="rotate(${n(between(-30, 30))})">${planet(0, 0, rad, c[0], c[1])}${many(Math.floor(between(2, 6)), () => { const k = between(-.7, .7); return line(`M${n(-rad * Math.sqrt(1 - k * k))} ${n(k * rad)}q${n(rad * Math.sqrt(1 - k * k))} ${n(between(-8, 12))} ${n(2 * rad * Math.sqrt(1 - k * k))} 0`, c[1], between(2, 7), 'opacity=".6"'); })}${ringed ? oval(0, 0, rad * 1.9, rad * .45, 'none', `stroke="${c[0]}" stroke-width="6" opacity=".7"`) : ''}</g>`, 9) +
+        many(Math.floor(between(1, 4)), i => move('orbit', x, y, circle(rad + 24 + i * 24, 0, between(3, 8), '#d9d2c4'), between(18, 50))) + ground(between(640, 700), 50, c[1], pickOne([80, 100, 133, 200])) + ground(748, 24, '#120c14') + shooting(Math.floor(between(0, 3))); },
+    nebula: () => { const hues = between(0, 360); return stars(70) + many(14, () => move('breathe', between(30, 370), between(110, 720), glow(0, 0, between(50, 150), `hsl(${Math.round(hues + between(-50, 90))} 90% 62%)`, .45), between(7, 15))) +
+      move(pickOne(['spin', 'breathe']), between(110, 290), between(180, 240), pickOne([
+        () => many(4, i => oval(0, 0, 66 - i * 13, 54 - i * 11, 'none', `stroke="hsl(${Math.round(hues + i * 40)} 90% 70%)" stroke-width="7" opacity=".7"`)),
+        () => many(34, i => line(`M0 0q${n(between(-50, 50))} ${n(between(-50, 50))} ${n(Math.cos(i * .18) * between(30, 90))} ${n(Math.sin(i * .18) * between(30, 90))}`, `hsl(${Math.round(hues + between(-40, 60))} 90% 72%)`, 1.5, 'opacity=".7"')),
+        () => many(2, i => path(`M0 0C${(i ? -1 : 1) * 40}-70 ${(i ? -1 : 1) * 110}-40 ${(i ? -1 : 1) * 70} 0C${(i ? -1 : 1) * 110} 50 ${(i ? -1 : 1) * 40} 60 0 0z`, `hsl(${Math.round(hues)} 90% 68%)`, 'opacity=".55"'))])(), between(20, 60)) +
+      many(Math.floor(between(4, 10)), () => move('flare', between(20, 380), between(100, 740), line('M-8 0h16M0-8v16', '#fff', 1.2) + circle(0, 0, 2, '#fff'), between(2.5, 7))); },
+    galaxy: () => { const arms = Math.floor(between(2, 5)), tint = `hsl(${Math.floor(between(0, 360))} 90% 80%)`, x = between(130, 270), y = between(180, 240);
+      return stars(100) + `<g transform="translate(${n(x)} ${n(y)}) rotate(${n(between(-50, 50))}) scale(1 ${n(between(.3, .85))})"><g class="m spin" style="animation-duration:${n(between(40, 90))}s">${glow(0, 0, 165, tint, .45)}${many(arms, a => many(70, i => { const t = i / between(10, 12) + a * 6.283 / arms, d = 12 + i * 2; return circle(Math.cos(t) * d + between(-8, 8), Math.sin(t) * d + between(-8, 8), between(.8, 2.4), i < 22 ? '#ffe9c4' : tint); }))}${glow(0, 0, between(34, 62), '#fff2d4', 1)}</g></g>` +
+        many(Math.floor(between(1, 4)), () => glow(between(30, 370), between(580, 750), between(26, 62), pickOne(['#8fb0ff', '#ffb0d8', '#a0ffd8']), .55)) + shooting(Math.floor(between(1, 4)), tint); },
+    star: () => { const c = pickOne(['#bcd4ff', '#fff3d0', '#ffd27a', '#ff8a5c', '#ff5a4a']), x = between(110, 290), y = between(170, 240), rad = between(24, 62);
+      return stars(110) + move('breathe', x, y, glow(0, 0, rad * 3, c, .65) + circle(0, 0, rad, c) + circle(-rad * .2, -rad * .2, rad * .55, '#fff', 'opacity=".45"'), between(4, 9)) +
+        move('flare', x, y, line(`M${n(-rad * 2.6)} 0h${n(rad * 5.2)}M0 ${n(-rad * 2.6)}v${n(rad * 5.2)}`, c, 1.4, 'opacity=".6"'), between(5, 9)) +
+        many(Math.floor(between(0, 4)), i => move('orbit', x, y, circle(rad + 26 + i * 26, 0, between(3, 9), pickOne(['#8ab0e0', '#d8a070', '#90c890', '#c0b0d0'])), between(14, 44))) +
+        planet(between(20, 380), between(660, 760), between(30, 110), pickOne(['#3a4a7a', '#5a3a6a', '#2a5a5a']), '#000') + shooting(Math.floor(between(1, 4))); }
+  };
+  const DARK_SKIES = [['#05040f', '#120d2b', '#241640'], ['#02030e', '#0b0f2e', '#1b1c46'], ['#030716', '#0a1c3c', '#12345a'], ['#000000', '#0a0508', '#150a12'], ['#06202a', '#0c2a38', '#16303a'], ['#100408', '#220a1c', '#3a1430']];
+
+  // A generated place, ready to draw. "seeded" fixes its sky and hue.
+  function compose(name, kind, seeded) {
+    r = seeded;
+    let sky, dark = false;
+    if (SPACE[kind]) sky = pickOne(DARK_SKIES);
+    else if (kind === 'sea') sky = pickOne([['#0a7fa8', '#075a86', '#042a4f'], ['#12a0a0', '#0a6a78', '#05384a'], ['#1a6fc0', '#104a90', '#0a2458']]);
+    else if (kind === 'volcano') sky = pickOne([['#12060e', '#4a1220', '#a8331c'], ['#0a0a20', '#2a1840', '#8a3040'], ['#1a1210', '#4a2a20', '#c46a2a']]);
+    else [sky, dark] = times();
+    const hue = Math.floor(r() * 360);
+    return [name, SPACE[kind] ? 'space' : 'earth', hue, sky, () => SCENE[kind](dark)];
+  }
+
+  // ---------- Which place a level shows ----------
+  // Later visits to a name are labelled, so no level name is ever used twice.
+  const LIGHT = [['at Dawn', '#ff9a7a'], ['at Dusk', '#6a2a9a'], ['by Night', '#06103a'], ['in Spring', ''], ['in Winter', '#5a7ab0'], ['in Autumn', '#c4682a']];
+  const DEEP = [['in Infrared', '#d0342c'], ['in Ultraviolet', '#6a3cff'], ['in Radio', '#0f9a6a'], ['in X-ray', '#2a4ae0']];
+
+  function shuffled(list, mix) {
+    const out = list.slice();
+    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(mix() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+    return out;
+  }
+
+  // The first 100 levels alternate hand-drawn and generated places. After that
+  // every picture is newly generated, so none is ever seen twice.
   function pick(salt, level, rng) {
-    const order = PLACES.map((_, i) => i), mix = rng(salt + ':places');
-    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(mix() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    const lap = Math.floor((level - 1) / PLACES.length), place = PLACES[order[(level - 1) % PLACES.length]];
-    const [label, tint] = (place[1] === 'space' ? DEEP : LIGHT)[lap % 4];
-    const again = Math.floor(lap / 4);
-    return {
-      place, tint,
-      name: place[0] + (label ? ' ' + label : '') + (again ? ' ' + (again + 1) : ''),
-      hue: place[2]
-    };
+    const drawn = shuffled(PLACES, rng(salt + ':places'));
+    const made = shuffled(GENERATED, rng(salt + ':names'));
+    let index = level - 1, place = null, name, kind;
+    if (index < drawn.length * 2) {
+      if (index % 2 === 0) place = drawn[index / 2];
+      else [name, kind] = made[(index - 1) / 2];
+    } else {
+      [name, kind] = made[(index - drawn.length) % made.length];
+    }
+    const lap = place || index < drawn.length * 2 ? 0 : Math.floor((index - drawn.length) / made.length);
+    let label = '', tint = '';
+    if (lap) {
+      const marks = SPACE[kind] ? DEEP : LIGHT;
+      [label, tint] = marks[(lap - 1) % marks.length];
+      const again = Math.floor((lap - 1) / marks.length);
+      if (again) label += ' ' + (again + 1);
+    }
+    if (!place) place = compose(name, kind, rng(salt + ':look:' + level));
+    return { place, tint, name: place[0] + (label ? ' ' + label : ''), hue: place[2] };
   }
 
   // The whole background as one drawing.
@@ -158,6 +290,6 @@
       <rect width="400" height="800" fill="url(#sky)"/>${art}</svg>${tint ? `<div class="light" style="background:${tint}"></div>` : ''}`;
   }
 
-  const api = { PLACES, pick, draw };
+  const api = { PLACES, GENERATED, compose, pick, draw };
   if (typeof module !== 'undefined') module.exports = api; else root.Scenes = api;
 })(this);

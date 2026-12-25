@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Mahjong</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div id="scene" aria-hidden="true"></div>
@@ -20,21 +20,21 @@
   <div class="chips">
     <div class="chip"><b id="time">0:00</b><span>time</span></div>
     <div class="chip"><b id="left">0</b><span>tiles</span></div>
-    <div class="chip"><b id="moves">0</b><span>matches open</span></div>
+    <div class="chip"><b id="moves">0</b><span>matches</span></div>
   </div>
 </header>
 <div id="tray" aria-label="tray"><div></div><div></div><div></div><div></div></div>
 <main id="area"><div id="board"></div></main>
 <nav>
-  <button id="undo"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12" transform="translate(0 -3)"/></svg>Undo</button>
-  <button id="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11c.7.6 1 1.2 1 2h4c0-.8.3-1.4 1-2a6 6 0 0 0-3-11z"/></svg>Hint</button>
-  <button id="shuffle"><svg viewBox="0 0 24 24"><path d="M3 7h4l9 10h5M3 17h4l2.5-2.8M13.500 9.800 16 7h5M18 4l3 3-3 3M18 14l3 3-3 3"/></svg>Shuffle</button>
-  <button id="menu"><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Stats</button>
+  <button id="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12" transform="translate(0 -3)"/></svg></button>
+  <button id="hint" aria-label="Hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11c.7.6 1 1.2 1 2h4c0-.8.3-1.4 1-2a6 6 0 0 0-3-11z"/></svg></button>
+  <button id="shuffle" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M3 7h4l9 10h5M3 17h4l2.5-2.8M13.500 9.800 16 7h5M18 4l3 3-3 3M18 14l3 3-3 3"/></svg></button>
+  <button id="menu" aria-label="Stats"><svg viewBox="0 0 24 24"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg></button>
 </nav>
 <div id="toast" role="status"></div>
 <div id="sheet" hidden><div class="panel" id="panel"></div></div>
-<script src="engine.js?v=5"></script>
-<script src="scenes.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="engine.js?v=6"></script>
+<script src="scenes.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

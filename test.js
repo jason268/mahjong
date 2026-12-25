@@ -84,6 +84,10 @@ for (const place of Scenes.PLACES) {
   const art = Scenes.draw(place, '', E.rng('x' + place[0]));
   assert(!/NaN|undefined|\[object/.test(art), 'bad drawing: ' + place[0]);
 }
-console.log(`OK: ${Scenes.PLACES.length} places draw cleanly; ${N} level names all different.`);
+for (const [name, kind] of Scenes.GENERATED) for (let n = 0; n < 6; n++) {
+  const art = Scenes.draw(Scenes.compose(name, kind, E.rng(name + n)), '', E.rng(n + name));
+  assert(!/NaN|undefined|Infinity|\[object/.test(art), 'bad drawing: ' + name + ' ' + n);
+}
+console.log(`OK: ${Scenes.PLACES.length} drawn and ${Scenes.GENERATED.length} generated places draw cleanly; ${N} level names all different.`);
 console.log(`OK: ${shuffles} shuffles with a part-filled tray were all solvable.`);
 console.log(`OK: ${N} levels, all solvable, all shapes and deals different. Slowest build ${worst} ms.`);
